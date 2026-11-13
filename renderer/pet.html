@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self';" />
+<title>Desk Pet</title>
+<link rel="stylesheet" href="pet.css" />
+</head>
+<body>
+  <div id="stage">
+    <div id="shadow"></div>
+
+    <div id="pet" class="hit">
+      <img id="petImg" alt="" draggable="false" />
+      <div id="zzz"><span>z</span><span>z</span><span>z</span></div>
+      <div id="micRing"></div>
+      <div id="dropRing"></div>
+      <div id="ear"></div>
+    </div>
+
+    <div id="bubble" class="hit" data-no-i18n>
+      <div id="bubbleText"></div>
+      <div id="bubbleTail"></div>
+    </div>
+
+    <div id="menu" class="hit">
+      <button data-do="chat">Talk</button>
+      <button data-do="convo" id="menuConvo">Voice chat — just talk</button>
+      <button data-do="listen">Push to talk</button>
+      <button data-do="hush">Stop talking</button>
+      <button data-do="file">Send a file…</button>
+      <button data-do="sleep">Take a nap</button>
+      <button data-do="settings">Settings</button>
+      <button data-do="workshop">Workshop…</button>
+      <button data-do="hide">Hide until later</button>
+    </div>
+
+    <section id="panel" class="hit">
+      <header id="panelTop">
+        <span id="panelName">Biscuit</span>
+        <span id="bondPill"></span>
+        <span id="tokenPill"></span>
+        <button id="newChat" aria-label="Start a fresh chat" title="Start a fresh chat — it still remembers you">↺</button>
+        <button id="panelClose" aria-label="Close">✕</button>
+      </header>
+      <div id="list" data-no-i18n></div>
+      <div id="composer">
+        <div id="attached" data-no-i18n></div>
+        <div id="quick"></div>
+        <div id="inputRow">
+          <button id="attach" aria-label="Attach a file">＋</button>
+          <button id="mic" aria-label="Talk to it">●</button>
+          <textarea id="input" rows="1" placeholder="Ask for anything"></textarea>
+          <button id="send" aria-label="Send">↑</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="dropVeil"><div>Let go — <span id="veilName">Biscuit</span> will take it</div></div>
+  </div>
+
+  <script src="i18n.js"></script>
+  <script src="cutout.js"></script>
+  <script src="express.js"></script>
+  <script src="voice.js"></script>
+  <script src="pet.js"></script>
+</body>
+</html>

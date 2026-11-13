@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+<title>Desk Pet — workshop</title>
+<link rel="stylesheet" href="settings.css" />
+<link rel="stylesheet" href="workshop.css" />
+</head>
+<body>
+  <header id="titlebar">
+    <span>Workshop</span>
+    <div>
+      <button id="min" aria-label="Minimise">—</button>
+      <button id="close" aria-label="Close">✕</button>
+    </div>
+  </header>
+
+  <main>
+    <p class="note" id="rootNote"></p>
+
+    <label class="field"><span>What should change?</span>
+      <textarea id="wish" rows="3" placeholder="Make the pet blink now and then. Add a Bahasa Indonesia option for the interface. Let me pin the chat panel so it stops following."></textarea>
+    </label>
+
+    <div class="row">
+      <button id="draft" class="primary">Draft the change</button>
+      <button id="pickRoot" class="ghost">Choose source folder</button>
+    </div>
+    <p class="note" id="status"></p>
+
+    <div id="plan" hidden>
+      <h2>What it wants to do</h2>
+      <p id="summary"></p>
+      <div id="diffs" data-no-i18n></div>
+      <div class="row sticky">
+        <button id="apply" class="primary">Apply and back up</button>
+        <button id="discard" class="ghost">Throw it away</button>
+      </div>
+    </div>
+
+    <section id="history">
+      <h2>Backups</h2>
+      <p class="note">Every applied change copies the old files here first. Restoring puts them back exactly.</p>
+      <div id="backups" data-no-i18n></div>
+    </section>
+
+    <section>
+      <h2>Updates</h2>
+      <label class="field"><span>Release feed — a GitHub repo like <b>you/desk-pet</b>, or a full JSON URL</span>
+        <input id="updateUrl" placeholder="you/desk-pet" /></label>
+      <label class="switch"><span>Check on its own now and then</span>
+        <input id="autoCheck" type="checkbox" /></label>
+      <button id="checkNow" class="ghost wide">Check for a new version</button>
+      <p class="note" id="updateNote"></p>
+    </section>
+  </main>
+
+  <script src="i18n.js"></script>
+  <script src="workshop.js"></script>
+</body>
+</html>

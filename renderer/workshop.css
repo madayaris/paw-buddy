@@ -1,0 +1,22 @@
+main{padding-bottom:60px}
+textarea{width:100%;font:inherit;font-size:14px;padding:10px 12px;border-radius:10px;
+  border:1px solid rgba(60,48,30,.2);background:#FDF9EF;color:var(--ink);resize:vertical;
+  user-select:text;line-height:1.45}
+textarea:focus{outline:none;border-color:var(--brass)}
+#plan{margin-top:18px}
+#summary{font-size:14px;line-height:1.55;margin:0 0 14px}
+.file{border:1px solid var(--line);border-radius:12px;margin-bottom:12px;overflow:hidden}
+.file h3{margin:0;padding:9px 13px;font-size:13px;font-weight:600;background:#EFE6CE;
+  display:flex;justify-content:space-between;align-items:center}
+.file h3 em{font-style:normal;font-weight:400;color:var(--muted);font-size:12px}
+.diff{max-height:280px;overflow:auto;font-family:Consolas,ui-monospace,monospace;font-size:12px;
+  line-height:1.5;background:#FDF9EF}
+.diff div{padding:0 12px;white-space:pre-wrap;word-break:break-word}
+.diff .add{background:#DDEBD3}
+.diff .del{background:#F2D8D2;color:#7A4238}
+.diff .skip{color:#A3977E;background:#F4EEDE;font-style:italic;padding:3px 12px}
+.row.sticky{position:sticky;bottom:0;background:var(--paper);padding:12px 0;border-top:1px solid var(--line)}
+.backup{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:9px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:7px;font-size:13px}
+.backup span{color:var(--muted)}
+.backup button{padding:6px 12px;border-radius:8px;background:rgba(40,32,20,.08);font-size:13px}

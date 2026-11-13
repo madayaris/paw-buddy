@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+<title>Desk Pet — settings</title>
+<link rel="stylesheet" href="settings.css" />
+</head>
+<body>
+  <header id="titlebar">
+    <span>Desk Pet</span>
+    <div>
+      <button id="min" aria-label="Minimise">—</button>
+      <button id="close" aria-label="Close">✕</button>
+    </div>
+  </header>
+
+  <main>
+    <section>
+      <h2>Who it is</h2>
+      <label class="field"><span>Language</span>
+        <div class="segs" id="uiLang">
+          <button data-v="en">English</button>
+          <button data-v="id">Bahasa Indonesia</button>
+        </div>
+      </label>
+      <div class="row">
+        <label class="field"><span>Its name</span><input id="name" maxlength="22" /></label>
+        <label class="field"><span>What it calls you</span><input id="ownerName" maxlength="30" placeholder="Adam, Boss, Kak…" /></label>
+      </div>
+      <label class="field"><span>Personality — who it is and how it talks, in your own words</span>
+        <textarea id="personality" rows="4" maxlength="1200"
+          placeholder="Sassy but loyal. Teases me when I procrastinate, cheers loudly when I finish things. Speaks casual Indonesian."></textarea></label>
+      <div class="presets" id="presets">
+        <span>Start from:</span>
+        <button data-p="warm">Warm</button>
+        <button data-p="witty">Witty</button>
+        <button data-p="sassy">Sassy</button>
+        <button data-p="calm">Calm</button>
+        <button data-p="hype">Hype</button>
+      </div>
+      <label class="field"><span>Size on screen — <b id="sizeVal">150</b> px</span>
+        <input id="size" type="range" min="90" max="320" /></label>
+      <label class="field"><span>Height above the taskbar — <b id="floorVal">6</b> px</span>
+        <input id="floor" type="range" min="0" max="120" /></label>
+      <label class="field"><span>Which screen</span><select id="display" data-no-i18n></select></label>
+    </section>
+
+    <section>
+      <h2>How it looks</h2>
+      <p class="note" id="poseNote">Upload a photo for each gesture. A photo against a plain wall, floor,
+        or sky cuts out best. Empty slots fall back to the resting pose. For a moving mouth, use the same shot
+        with the mouth open as <b>Talking</b>.</p>
+
+      <label class="switch"><span>Erase the background of new photos</span>
+        <input id="cut" type="checkbox" checked /></label>
+      <label class="field"><span>How much to erase — <b id="tolVal">48</b></span>
+        <input id="tol" type="range" min="12" max="110" value="48" /></label>
+      <label class="switch"><span>Move its mouth while it talks — flips between the Talking and Resting photos</span>
+        <input id="mouthFlap" type="checkbox" /></label>
+      <label class="switch"><span>Show its feelings with hearts, sparkles and the like</span>
+        <input id="moodFx" type="checkbox" /></label>
+
+      <div class="autopose">
+        <p class="note">Or start from one picture and let it fill every slot at once.</p>
+        <div class="row">
+          <button id="fromPhoto" class="primary">From one photo…</button>
+          <button id="fromSheet" class="ghost">From a pose sheet…</button>
+        </div>
+        <p class="note" id="autoNote"></p>
+
+        <div id="engineBox" hidden>
+          <label class="field"><span>How to make them</span>
+            <select id="poseEngine" data-no-i18n></select></label>
+          <label class="field" id="denField"><span>How far to move from the photo — <b id="denVal">0.60</b></span>
+            <input id="poseDenoise" type="range" min="0.3" max="0.85" step="0.05" /></label>
+          <div class="row">
+            <button id="runPoses" class="primary">Make the poses</button>
+            <button id="cancelPoses" class="ghost">Cancel</button>
+          </div>
+        </div>
+
+        <div id="review" hidden>
+          <p class="note">Check each one and say which slot it belongs in. Nothing is
+            applied until you press the button.</p>
+          <div class="poses" id="reviewGrid" data-no-i18n></div>
+          <div class="row">
+            <button id="applyPoses" class="primary">Use these</button>
+            <button id="discardPoses" class="ghost">Throw away</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="poses" id="poses" data-no-i18n></div>
+      <input id="posePhoto" type="file" accept="image/*" hidden />
+      <input id="poseSheet" type="file" accept="image/*" hidden />
+    </section>
+
+    <section>
+      <h2>Talking to you</h2>
+      <label class="switch"><span>Say something while idle</span><input id="chatter" type="checkbox" /></label>
+      <label class="field"><span>Every <b id="everyVal">8</b> minutes</span>
+        <input id="every" type="range" min="2" max="60" /></label>
+      <div class="row">
+        <label class="field"><span>Quiet from</span><input id="qs" type="number" min="0" max="23" /></label>
+        <label class="field"><span>until</span><input id="qe" type="number" min="0" max="23" /></label>
+      </div>
+      <label class="field"><span>Nap after <b id="napVal">30</b> minutes of nothing — 0 turns it off</span>
+        <input id="nap" type="range" min="0" max="180" /></label>
+    </section>
+
+    <section>
+      <h2>Its brain</h2>
+      <label class="field"><span>Where answers come from</span>
+        <div class="segs" id="provider">
+          <button data-v="anthropic">Anthropic</button>
+          <button data-v="local">Local model</button>
+        </div>
+      </label>
+
+      <div id="anthropicBox">
+        <label class="field"><span>Anthropic API key</span>
+          <input id="key" type="password" placeholder="sk-ant-…" autocomplete="off" /></label>
+        <div class="row">
+          <button id="saveKey" class="primary">Save key</button>
+          <button id="clearKey" class="ghost">Remove</button>
+        </div>
+        <p class="note" id="keyNote"></p>
+        <p class="note">Get one at <a href="#" id="consoleLink">console.anthropic.com</a>.
+          Usage is billed to your own account.</p>
+
+        <label class="field"><span>Model for conversation and real work</span>
+          <select id="taskModel">
+            <option value="claude-sonnet-5-5">Sonnet 5.5 — sharp and quick (recommended)</option>
+            <option value="claude-opus-5-5">Opus 5.5 — smartest, costs more</option>
+            <option value="claude-haiku-5-5">Haiku 5.5 — fastest</option>
+            <option value="claude-haiku-4-5-20251001">Haiku 4.5 — cheapest</option>
+          </select></label>
+        <label class="field"><span>Model for idle chatter, memory and quick voice chat</span>
+          <select id="chatterModel">
+            <option value="claude-haiku-4-5-20251001">Haiku 4.5 — cheapest</option>
+            <option value="claude-haiku-5-5">Haiku 5.5 — fast and sharper</option>
+            <option value="claude-sonnet-5-5">Sonnet 5.5</option>
+          </select></label>
+        <label class="switch"><span>Look things up on the web when it needs to</span>
+          <input id="webSearch" type="checkbox" /></label>
+        <p class="note">For news, prices, weather and anything recent. Each search costs about
+          $0.01 on your Anthropic bill, on top of the tokens, and every answer shows its sources.</p>
+        <label class="field"><span>Sleep after <b id="budgetVal">150k</b> tokens a day</span>
+          <input id="budget" type="range" min="0" max="1000000" step="25000" /></label>
+        <p class="note" id="usageNote"></p>
+      </div>
+
+      <div id="localBox">
+        <p class="note">Works with Ollama, LM Studio, llama.cpp, or Jan — anything serving
+          an OpenAI-compatible endpoint. No key, no bill, no internet.</p>
+        <label class="field"><span>Server address</span>
+          <input id="localUrl" placeholder="http://localhost:11434/v1" /></label>
+        <label class="field"><span>Model</span>
+          <div class="row">
+            <input id="localModel" list="modelList" placeholder="llama3.2 / qwen2.5 / …" />
+            <button id="loadModels" class="ghost">Load</button>
+          </div>
+          <datalist id="modelList" data-no-i18n></datalist>
+        </label>
+        <label class="field"><span>Server key — only if yours needs one</span>
+          <input id="localKey" type="password" autocomplete="off" /></label>
+        <button id="testLocal" class="ghost wide">Test the connection</button>
+        <p class="note" id="localNote"></p>
+      </div>
+
+      <div id="mixBox">
+        <label class="switch"><span>Idle chatter on the local model</span>
+          <input id="chatterLocal" type="checkbox" /></label>
+        <label class="switch"><span>When the daily budget runs out, carry on locally instead of sleeping</span>
+          <input id="fallbackLocal" type="checkbox" /></label>
+      </div>
+    </section>
+
+    <section>
+      <h2>Memory and bond</h2>
+      <div class="bond">
+        <div class="bondTop"><b id="bondName">New friend</b><span id="bondLevel">Level 1 of 5</span></div>
+        <div class="bar"><i id="bondBar"></i></div>
+        <p class="note" id="bondNote">Grows as you talk to it, and when you scratch it — move the cursor back and forth over it.</p>
+      </div>
+      <label class="switch"><span>Remember things about me between chats</span>
+        <input id="memoryOn" type="checkbox" /></label>
+      <p class="note">It writes its own notes after a conversation goes quiet. They are kept only on this PC,
+        and the ones that matter are sent along with your messages so it can use them.</p>
+      <div id="facts" class="facts" data-no-i18n></div>
+      <button id="forgetAll" class="ghost wide">Forget everything it remembers</button>
+      <p class="note" id="memNote"></p>
+    </section>
+
+    <section>
+      <h2>Its voice</h2>
+      <label class="switch"><span>Speak out loud</span><input id="voiceOn" type="checkbox" /></label>
+
+      <div id="voiceBox">
+        <label class="field"><span>Where the voice comes from</span>
+          <div class="segs" id="voiceSource">
+            <button data-v="cloud">Cloud — most natural</button>
+            <button data-v="local">Local — free, offline</button>
+          </div>
+        </label>
+
+        <div id="cloudBox">
+          <label class="field"><span>Service</span>
+            <div class="segs" id="ttsCloud">
+              <button data-v="openai">OpenAI</button>
+              <button data-v="elevenlabs">ElevenLabs</button>
+            </div>
+          </label>
+
+          <div id="openaiBox">
+            <label class="field"><span>OpenAI API key — also used to hear you</span>
+              <div class="row"><input id="openaiKey" type="password" placeholder="sk-…" autocomplete="off" />
+                <button id="saveOpenai" class="ghost">Save</button></div></label>
+            <p class="note" id="openaiNote"></p>
+            <label class="field"><span>Voice</span>
+              <select id="openaiVoice">
+                <option value="coral">Coral — warm, clear</option>
+                <option value="marin">Marin — natural, newest</option>
+                <option value="cedar">Cedar — natural, newest</option>
+                <option value="sage">Sage — calm</option>
+                <option value="ballad">Ballad — soft, expressive</option>
+                <option value="shimmer">Shimmer — bright</option>
+                <option value="nova">Nova — lively</option>
+                <option value="alloy">Alloy — neutral</option>
+                <option value="ash">Ash — relaxed</option>
+                <option value="echo">Echo — even</option>
+                <option value="fable">Fable — storyteller</option>
+                <option value="onyx">Onyx — deep</option>
+                <option value="verse">Verse — playful</option>
+              </select></label>
+            <label class="field"><span>How it should speak — optional</span>
+              <textarea id="ttsStyle" rows="2" maxlength="400"
+                placeholder="Playful and warm, a little cheeky. Casual Indonesian, like chatting with a friend."></textarea></label>
+          </div>
+
+          <div id="elevenBox">
+            <label class="field"><span>ElevenLabs API key</span>
+              <div class="row"><input id="elevenKey" type="password" autocomplete="off" />
+                <button id="saveEleven" class="ghost">Save</button></div></label>
+            <p class="note" id="elevenNote"></p>
+            <label class="field"><span>Voice</span>
+              <div class="row"><select id="elevenVoice" data-no-i18n></select>
+                <button id="loadEleven" class="ghost">Load my voices</button></div></label>
+            <label class="field"><span>Model</span>
+              <select id="elevenModel">
+                <option value="eleven_flash_v2_5">Flash v2.5 — fastest, best for voice chat</option>
+                <option value="eleven_multilingual_v2">Multilingual v2 — richest, a little slower</option>
+                <option value="eleven_v3">v3 — most expressive, slowest</option>
+              </select></label>
+          </div>
+
+          <label class="switch"><span>Tone of voice follows its mood</span><input id="moodVoice" type="checkbox" /></label>
+          <p class="note">Billed per use by the service you pick, on your own account. A short spoken reply costs a fraction of a cent.</p>
+        </div>
+
+        <div id="localVoiceBox">
+          <label class="field"><span>Engine</span>
+            <div class="segs" id="ttsLocal">
+              <button data-v="system">Windows voices</button>
+              <button data-v="server">Neural server</button>
+              <button data-v="piper">Piper</button>
+            </div>
+          </label>
+
+          <div id="sysVoiceBox">
+            <label class="field"><span>Voice</span><select id="voiceName" data-no-i18n></select></label>
+            <label class="field"><span>Pitch — <b id="pitchVal">1.00</b></span>
+              <input id="voicePitch" type="range" min="0.5" max="2" step="0.05" /></label>
+          </div>
+
+          <div id="srvVoiceBox">
+            <p class="note">Any OpenAI-compatible speech server on this PC — Kokoro-FastAPI (port 8880) or Speaches (port 8000).
+              Sounds far better than the Windows voices, and stays free and offline.</p>
+            <label class="field"><span>Server address</span>
+              <input id="ttsUrl" placeholder="http://localhost:8880/v1" /></label>
+            <div class="row">
+              <label class="field"><span>Model</span><input id="ttsModel" placeholder="kokoro" /></label>
+              <label class="field"><span>Voice</span><input id="ttsServerVoice" placeholder="af_heart" /></label>
+            </div>
+            <label class="field"><span>Server key — only if yours needs one</span>
+              <input id="ttsKey" type="password" autocomplete="off" /></label>
+          </div>
+
+          <div id="piperBox">
+            <label class="field"><span>piper.exe</span>
+              <div class="row"><input id="piperExe" placeholder="C:\piper\piper.exe" /><button id="pickPiper" class="ghost">Browse…</button></div></label>
+            <label class="field"><span>Voice model (.onnx)</span>
+              <div class="row"><input id="piperModel" placeholder="id_ID-news_tts-medium.onnx" /><button id="pickPiperModel" class="ghost">Browse…</button></div></label>
+          </div>
+        </div>
+
+        <label class="field"><span>Speed — <b id="rateVal">1.00</b>×</span>
+          <input id="ttsRate" type="range" min="0.5" max="2" step="0.05" /></label>
+        <label class="switch"><span>Read every reply out loud (off: only when I talk to it)</span>
+          <input id="readReplies" type="checkbox" /></label>
+        <label class="switch"><span>Read idle chatter out loud</span>
+          <input id="speakChatter" type="checkbox" /></label>
+        <button id="testVoice" class="ghost wide">Say something</button>
+        <p class="note" id="voiceNote"></p>
+      </div>
+    </section>
+
+    <section>
+      <h2>Its ears</h2>
+      <label class="field"><span>Listening</span>
+        <div class="segs" id="listenMode">
+          <button data-v="off">Off</button>
+          <button data-v="ptt">Push to talk</button>
+          <button data-v="handsfree">Always listening</button>
+        </div>
+      </label>
+
+      <div id="earsBox">
+        <label class="field" id="hotkeyField"><span>Push-to-talk shortcut — press once to start, again to stop</span>
+          <input id="hotkey" placeholder="CommandOrControl+Shift+Space" /></label>
+
+        <div id="handsBox">
+          <label class="switch"><span>Only answer when I say its name first</span><input id="wakeWord" type="checkbox" /></label>
+          <label class="field" id="wakeNameField"><span>Name to listen for — blank uses its name</span>
+            <input id="wakeName" placeholder="Biscuit" /></label>
+        </div>
+
+        <label class="switch"><span>Let me interrupt it by talking over it</span><input id="bargeIn" type="checkbox" /></label>
+        <p class="note">Works best with headphones — on speakers it can mistake its own voice for yours.</p>
+        <label class="field"><span>Room noise — <b id="micVal">3</b> (1 quiet … 6 noisy)</span>
+          <input id="micSensitivity" type="range" min="1" max="6" step="1" /></label>
+
+        <label class="field"><span>Turning speech into text</span>
+          <div class="segs" id="sttSource">
+            <button data-v="cloud">Cloud — OpenAI</button>
+            <button data-v="local">Local — Whisper server</button>
+          </div>
+        </label>
+        <div id="sttCloudBox">
+          <label class="field"><span>Model</span>
+            <select id="sttCloudModel">
+              <option value="gpt-4o-mini-transcribe">gpt-4o-mini-transcribe — fast and cheap</option>
+              <option value="gpt-4o-transcribe">gpt-4o-transcribe — most accurate</option>
+              <option value="whisper-1">whisper-1</option>
+            </select></label>
+          <p class="note">Uses the OpenAI key saved under Its voice → Cloud → OpenAI.</p>
+        </div>
+        <div id="sttLocalBox">
+          <label class="field"><span>Whisper server</span>
+            <input id="sttUrl" placeholder="http://localhost:8000/v1" /></label>
+          <div class="row">
+            <label class="field"><span>Model</span><input id="sttModel" placeholder="Systran/faster-whisper-small" /></label>
+            <label class="field"><span>Server key</span><input id="sttKey" type="password" autocomplete="off" /></label>
+          </div>
+          <p class="note">Speaches or faster-whisper-server on this PC keeps hearing free and offline (port 8000 by default).</p>
+        </div>
+        <label class="field"><span>Language code — blank auto-detects</span>
+          <input id="sttLanguage" placeholder="id" /></label>
+        <p class="note" id="earNote"></p>
+      </div>
+    </section>
+
+    <section>
+      <h2>Voice chat</h2>
+      <p class="note">Right-click the pet (or the tray icon) and pick <b>Voice chat</b>. Then just talk — no button,
+        no name. It starts answering out loud after the first sentence, and if you keep talking while it is still
+        thinking, it stops and listens. To cut in while it is <i>speaking</i>, turn on interrupting under Its ears.
+        Say “stop” or “udahan dulu” to end it.</p>
+      <label class="switch"><span>Use the quicker chatter model in voice chat</span><input id="convoFast" type="checkbox" /></label>
+    </section>
+
+    <section>
+      <h2>Its hands</h2>
+      <label class="switch"><span>Let it draw pictures</span>
+        <input id="imageGen" type="checkbox" /></label>
+      <div id="drawBox">
+        <p class="note">Needs ComfyUI on this machine, with an SDXL checkpoint in
+          <b>models/checkpoints</b>. Desk Pet starts it for you, hidden, from the file below.</p>
+        <label class="field"><span>ComfyUI address</span>
+          <input id="comfyUrl" placeholder="http://127.0.0.1:8188" /></label>
+        <label class="field"><span>ComfyUI start file — run_nvidia_gpu.bat</span>
+          <div class="row"><input id="comfyStart" placeholder="D:\ComfyUI_windows_portable\run_nvidia_gpu.bat" data-no-i18n /><button id="pickComfy" class="ghost">Browse…</button></div></label>
+
+        <label class="field"><span>Kind of model</span>
+          <div class="segs" id="imgArch">
+            <button data-v="sdxl">SDXL / SD</button>
+            <button data-v="flux">FLUX / Krea 2</button>
+          </div>
+        </label>
+
+        <div class="row">
+          <label class="field"><span>&nbsp;</span></label>
+          <button id="loadCkpt" class="ghost">Load lists from ComfyUI</button>
+        </div>
+
+        <div id="sdxlBox">
+          <label class="field"><span>Checkpoint — from models\checkpoints</span>
+            <select id="comfyModel" data-no-i18n></select></label>
+          <label class="field"><span>Prompt strength (CFG) — <b id="cfgVal">4.5</b></span>
+            <input id="imgCfg" type="range" min="1" max="12" step="0.5" /></label>
+          <label class="switch"><span>Sharpen with a second pass (1.5× bigger, slower)</span>
+            <input id="imgHires" type="checkbox" /></label>
+        </div>
+
+        <div id="fluxBox">
+          <label class="field"><span>Diffusion model — from models\diffusion_models</span>
+            <select id="fluxUnet" data-no-i18n></select></label>
+          <label class="field"><span>T5 text encoder — from models\text_encoders</span>
+            <select id="fluxT5" data-no-i18n></select></label>
+          <label class="field"><span>CLIP-L text encoder — same folder</span>
+            <select id="fluxClipL" data-no-i18n></select></label>
+          <label class="field"><span>VAE — from models\vae, usually ae.safetensors</span>
+            <select id="fluxVae" data-no-i18n></select></label>
+          <label class="field"><span>Guidance — <b id="guidVal">3.5</b></span>
+            <input id="fluxGuidance" type="range" min="1" max="10" step="0.1" /></label>
+        </div>
+        <div class="row">
+          <label class="field"><span>Width</span><input id="imgWidth" type="number" step="64" /></label>
+          <label class="field"><span>Height</span><input id="imgHeight" type="number" step="64" /></label>
+        </div>
+        <label class="field"><span>Steps — <b id="stepsVal">25</b></span>
+          <input id="imgSteps" type="range" min="4" max="60" /></label>
+        <div class="row">
+          <label class="field"><span>Sampler</span><select id="imgSampler" data-no-i18n></select></label>
+          <label class="field"><span>Scheduler</span><select id="imgScheduler" data-no-i18n></select></label>
+        </div>
+        <label class="field" id="negField"><span>Keep out of the picture</span>
+          <input id="imgNegative" /></label>
+        <label class="switch"><span>Free the text model from the GPU before drawing</span>
+          <input id="freeTextModel" type="checkbox" /></label>
+        <button id="testDraw" class="ghost wide">Draw a test picture</button>
+        <p class="note" id="drawNote"></p>
+      </div>
+
+      <label class="switch"><span>Let it make short clips</span>
+        <input id="videoGen" type="checkbox" /></label>
+      <div id="videoBox">
+        <p class="note">Uses WAN 2.2 TI2V 5B. Far slower than a still — minutes, not seconds.
+          Ask in the chat, or type <b>/video</b> and what should happen.</p>
+        <label class="field"><span>Diffusion model — wan2.2_ti2v_5B</span>
+          <select id="wanUnet" data-no-i18n></select></label>
+        <label class="field"><span>Text encoder — umt5_xxl</span>
+          <select id="wanClip" data-no-i18n></select></label>
+        <label class="field"><span>VAE — wan2.2_vae</span>
+          <select id="wanVae" data-no-i18n></select></label>
+        <div class="row">
+          <label class="field"><span>Width</span><input id="vidWidth" type="number" step="16" /></label>
+          <label class="field"><span>Height</span><input id="vidHeight" type="number" step="16" /></label>
+        </div>
+        <div class="row">
+          <label class="field"><span>Frames</span><input id="vidLength" type="number" step="4" /></label>
+          <label class="field"><span>FPS</span><input id="vidFps" type="number" /></label>
+        </div>
+        <label class="field"><span>Steps — <b id="vidStepsVal">20</b></span>
+          <input id="vidSteps" type="range" min="4" max="40" /></label>
+        <button id="testVideo" class="ghost wide">Make a test clip</button>
+        <p class="note" id="videoNote"></p>
+      </div>
+    </section>
+
+    <section>
+      <h2>Windows</h2>
+      <label class="switch"><span>Start with Windows</span><input id="startup" type="checkbox" /></label>
+      <label class="switch"><span>Start Ollama and ComfyUI with Desk Pet, and keep the model loaded</span>
+        <input id="autoStartServers" type="checkbox" /></label>
+      <p class="note">So the first message is answered right away. What Desk Pet starts, it stops
+        again when you quit it — and it lets go of the GPU, so games get it back.</p>
+      <button id="workshop" class="ghost wide">Open the workshop — teach it new tricks</button>
+      <button id="quit" class="ghost wide">Quit Desk Pet</button>
+    </section>
+
+    <section>
+      <h2>Help make it better</h2>
+      <label class="switch"><span>Count how I use it, on this PC only</span><input id="statsOn" type="checkbox" /></label>
+      <p class="note">Counts only: the days and minutes it was out while you were at the PC, and how many chats, voice turns, pets, files and drawings. Never what you said, typed or sent. Nothing leaves this PC — copy the summary and send it yourself if you want to help.</p>
+      <p class="note" id="statsNote" data-no-i18n></p>
+      <div class="row">
+        <button id="statsCopy" class="ghost">Copy the summary</button>
+        <button id="openLogs" class="ghost">Open the logs folder</button>
+      </div>
+      <button id="statsReset" class="ghost wide">Delete the counts</button>
+      <p class="note">Errors are always written to logs\errors.log in the app folder, so a bug report can say what went wrong.</p>
+    </section>
+  </main>
+
+  <script src="i18n.js"></script>
+  <script src="cutout.js"></script>
+  <script src="posegen.js"></script>
+  <script src="settings.js"></script>
+</body>
+</html>

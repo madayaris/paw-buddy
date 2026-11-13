@@ -1,0 +1,29 @@
+# dependencies and builds — recreated with npm install / npm run build
+node_modules/
+dist/
+
+# old copies made before Git — history now lives in Git
+backup-*/
+backup-*.zip
+*.zip
+
+# private or large: voice recordings, logs
+voice-samples/
+logs/
+*.log
+
+# settings, keys and memory live in %APPDATA%\Desk Pet — never in the repo
+store.json
+key.bin
+keys.bin
+stats.json
+memory.json
+history.json
+.env
+*.pem
+
+# system files
+Thumbs.db
+desktop.ini
+/gitignore
+.DS_Store
