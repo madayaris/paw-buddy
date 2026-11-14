@@ -1,0 +1,48 @@
+# Builds the Windows installer and the portable .exe.
+#   Actions → "Windows build" → Run workflow   builds from any branch; the files are under the run's Artifacts.
+#   git tag v1.9.0 && git push --tags          also makes a GitHub release with both files attached.
+name: Windows build
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write          # only used to attach the files to a release, for v* tags
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Tests
+        run: npm test
+      - name: Build the installer and the portable app
+        run: npx electron-builder --win --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"   # not code-signed yet
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desk-pet-windows
+          path: dist/*.exe
+          if-no-files-found: error
+          retention-days: 14
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" dist/*.exe --repo "$GITHUB_REPOSITORY" --title "Desk Pet $TAG" --generate-notes

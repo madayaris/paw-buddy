@@ -50,19 +50,27 @@
     return b ? normMood(b[1]) : null;
   }
 
-  /** Remove the pet's private tags. live=true while the reply is still streaming:
+  /** Remove the pet's private tags (<mood>, <draw>, <clip>, <remind>, <focus>). live=true while the reply is still streaming:
       then half-written tags at the end are held back too. */
   function stripTags(text, live = false) {
-    let t = String(text || "")
+    let t = String(text || "");
+    // still streaming "<mood>hap…": hold it back, or the bubble flashes the mood word
+    if (live) t = t.replace(/<mood>(?:(?!<\/mood>)[\s\S])*$/i, "");
+    t = t
       .replace(/<mood>[\s\S]*?<\/mood>/gi, "")
       .replace(/<draw>[\s\S]*?<\/draw>/gi, "")
       .replace(/<clip>[\s\S]*?<\/clip>/gi, "")
+      .replace(/<remind\b[^>]*\/>/gi, "")
+      .replace(/<remind\b[^>]*>[\s\S]*?<\/remind>/gi, "")
+      .replace(/<\/?focus\b[^>]*>/gi, "")
       .replace(/<\/?\s*mood\s*>/gi, "")
       .replace(BARE_TAG, (tag, w) => (isMoodWord(w) ? "" : tag));
     if (live) {
       t = t.replace(/<mood>[\s\S]*$/i, "")
            .replace(/<draw>[\s\S]*$/i, "")
            .replace(/<clip>[\s\S]*$/i, "")
+           .replace(/<remind\b[\s\S]*$/i, "")
+           .replace(/<focus\b[^>]*$/i, "")
            .replace(/<\/?[a-z]{0,12}$/i, "");
       return t.replace(/^\s+/, "");
     }

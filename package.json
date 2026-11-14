@@ -1,7 +1,7 @@
 {
   "name": "desk-pet",
   "productName": "Desk Pet",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Your own pet, living on your Windows desktop, doubling as an assistant.",
   "main": "main.js",
   "author": "You",
@@ -10,7 +10,8 @@
     "start": "electron .",
     "build": "electron-builder --win",
     "portable": "electron-builder --win portable",
-    "debug": "electron . --diag"
+    "debug": "electron . --diag",
+    "test": "node --test \"test/*.test.js\""
   },
   "devDependencies": {
     "electron": "^37.0.0",
@@ -32,6 +33,9 @@
       "stream.js",
       "services.js",
       "posegen.js",
+      "daily.js",
+      "zip.js",
+      "packs.js",
       "renderer/**/*",
       "assets/**/*"
     ],

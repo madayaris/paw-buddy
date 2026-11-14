@@ -1,6 +1,7 @@
 const {
   app, BrowserWindow, ipcMain, screen, Tray, Menu,
   nativeImage, dialog, safeStorage, shell, globalShortcut, session, clipboard,
+  Notification, powerMonitor,
 } = require("electron");
 const path = require("path");
 const fs = require("fs");
@@ -139,6 +140,16 @@ const DEFAULTS = {
   mouthFlap: true,          // flip between the Talking and Resting photos while it speaks
   moodFx: true,             // hearts, sparkles and the like
 
+  // reminders and the focus timer (daily.js)
+  focusMinutes: 25,
+  breakMinutes: 5,
+  reminderNotify: true,     // a Windows notification as well as the pet saying it
+
+  // the character pack in use (packs.js); blank: made by hand in Settings
+  packId: "",
+  packName: "",
+  avoidTopics: "",          // things the pet steers away from, one per line
+
   launchOnStartup: false,
   statsOn: false,           // count days, minutes, chats… on this PC (never content); off until switched on
   poses: { idle: null, walk: [], think: null, talk: null, sleep: null, excited: null, happy: null, sad: null, surprised: null },
@@ -150,6 +161,7 @@ let extras = null;
 let memory = null;
 let diag = null;           // logs\errors.log and the opt-in usage counts (diag.js)
 let services = null;        // local servers started with the pet (services.js)
+let daily = null;           // reminders and the focus timer (daily.js)
 let petWin = null;
 let settingsWin = null;
 let tray = null;
@@ -964,18 +976,6 @@ async function transcribe(bytes) {
   }
 }
 
-let hotkeyOk = true;
-function registerHotkey() {
-  globalShortcut.unregisterAll();
-  hotkeyOk = true;
-  if (!store.hotkey || store.listenMode === "off") return;
-  try {
-    hotkeyOk = globalShortcut.register(store.hotkey, () => petWin?.webContents.send("ptt"));
-  } catch {
-    hotkeyOk = false;
-  }
-}
-
 /* ------------------------------- the router ------------------------------- */
 
 async function respond(payload) {
@@ -1147,6 +1147,7 @@ function refreshTray() {
       { label: tr("Talk to {name}", { name: store.name }), click: () => petWin?.webContents.send("open-chat") },
       { label: tr(convoOn ? "End voice chat" : "Voice chat — just talk"), click: () => petWin?.webContents.send("convo-toggle") },
       { label: tr("Send a file…"), click: () => pickFiles() },
+      focusItem(),
       { type: "separator" },
       {
         label: tr(sleeping ? "Wake up" : "Take a nap"),
@@ -1175,6 +1176,26 @@ function refreshTray() {
       { label: tr("Quit"), click: () => app.quit() },
     ])
   );
+}
+
+/** Start a focus session from the tray, or stop the one running. */
+function focusItem() {
+  const f = daily ? daily.focusState() : { phase: null };
+  if (f.phase === "focus") return { label: tr("Stop focusing"), click: () => daily?.stopFocus() };
+  if (f.phase === "break") return { label: tr("End the break"), click: () => daily?.stopFocus() };
+  return { label: tr("Focus for {n} minutes", { n: store.focusMinutes || 25 }), click: () => daily?.startFocus({}) };
+}
+
+/** A Windows notification; clicking it brings the pet and its chat forward. */
+function notify({ title, body }) {
+  try {
+    if (!Notification.isSupported()) return;
+    const n = new Notification({ title, body, icon: path.join(__dirname, "assets", "icon.png") });
+    n.on("click", () => { if (!petWin || petWin.isDestroyed()) return; petWin.show(); petWin.webContents.send("open-chat"); });
+    n.show();
+  } catch (e) {
+    diag?.error("notification", e);
+  }
 }
 
 /* ------------------------------ file input ------------------------------ */
@@ -1224,7 +1245,7 @@ ipcMain.handle("state:get", () => ({
   ...store,
   hasKey: !!readKey(),
   hasKeys: { anthropic: !!readKey("anthropic"), openai: !!readKey("openai"), elevenlabs: !!readKey("elevenlabs") },
-  hotkeyOk,
+  hotkeyOk: extras ? extras.hotkeyStatus().ok : true,     // false: Windows gave the shortcut to something else
   encrypted: safeStorage.isEncryptionAvailable(),
   displays: screen.getAllDisplays().map((d, i) => ({
     id: d.id, label: tr("Screen {n} ({w}×{h})", { n: i + 1, w: d.size.width, h: d.size.height }),
@@ -1234,7 +1255,8 @@ ipcMain.handle("state:get", () => ({
 
 const VOICE_SWITCHES = ["voiceOn", "voiceSource", "ttsCloud", "ttsLocal"];
 
-ipcMain.handle("state:set", (_e, patch) => {
+/** Change settings, from Settings or from a character pack, and let every window know. */
+function patchStore(patch) {
   const before = { displayId: store.displayId, launchOnStartup: store.launchOnStartup };
   patch = { ...(patch || {}) };
   delete patch.ttsEngine;                               // always worked out, never set directly
@@ -1252,7 +1274,9 @@ ipcMain.handle("state:set", (_e, patch) => {
   broadcast("state", store);
   refreshTray();
   return store;
-});
+}
+
+ipcMain.handle("state:set", (_e, patch) => patchStore(patch));
 
 ipcMain.on("hitboxes", (_e, boxes) => { hitboxes = boxes || []; });
 ipcMain.on("sleeping", (_e, v) => { sleeping = !!v; refreshTray(); });
@@ -1385,6 +1409,9 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on("second-instance", () => { petWin?.show(); openSettings(); });
 
+  // Windows only shows notifications from an app with an id (the installer sets the same one)
+  if (process.platform === "win32") app.setAppUserModelId("com.deskpet.app");
+
   app.whenReady().then(() => {
     log("electron ready, argv:", process.argv.slice(1).join(" ") || "(none)");
 
@@ -1399,6 +1426,31 @@ if (!app.requestSingleInstanceLock()) {
       diag.count("opens");
     });
 
+    step("reminders and focus timer", () => {
+      daily = require("./daily.js")({
+        app, fs, path, ipcMain,
+        getStore: () => store,
+        broadcast,
+        count: (kind, n) => diag?.count(kind, n),
+        notify,
+        changed: () => refreshTray(),
+        tr,
+      });
+      powerMonitor.on("resume", () => daily?.tick());          // went off while the PC slept: now, marked late
+      powerMonitor.on("unlock-screen", () => daily?.tick());
+    });
+
+    step("character packs", () => {
+      require("./packs.js")({
+        app, fs, path, ipcMain, dialog,
+        getStore: () => store,
+        patchStore,
+        count: (kind, n) => diag?.count(kind, n),
+        getWin: () => settingsWin && !settingsWin.isDestroyed() ? settingsWin : petWin,
+        tr,
+      });
+    });
+
     step("microphone permissions", () => {
       const allow = (p) => p === "media" || p === "audioCapture";
       session.defaultSession.setPermissionRequestHandler((_wc, p, cb) => cb(allow(p)));
@@ -1407,7 +1459,7 @@ if (!app.requestSingleInstanceLock()) {
 
     step("voice and workshop module", () => {
       extras = require("./voicedev.js")({
-        app, ipcMain, dialog, globalShortcut, BrowserWindow, path, fs,
+        app, ipcMain, dialog, globalShortcut, path, fs,
         getStore: () => store,
         saveStore,
         getPetWin: () => petWin,
@@ -1475,7 +1527,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("window-all-closed", () => {}); // lives in the tray, so never auto-quit
   let leaving = false;
   app.on("before-quit", (e) => {
-    clearInterval(cursorTimer); globalShortcut.unregisterAll(); memory?.flush(); diag?.flush();
+    clearInterval(cursorTimer); globalShortcut.unregisterAll(); memory?.flush(); diag?.flush(); daily?.stop();
     if (leaving || !services) return;
     // first let go of the GPU and stop the servers this app started (a few seconds at most)
     e.preventDefault();

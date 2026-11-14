@@ -4,6 +4,36 @@ Your own pet, cut out of a real photo, living on your Windows desktop. It walks 
 the bottom of the screen, talks in speech bubbles, throws out jokes and advice while
 you work, catches files you drag onto it, and answers with Claude.
 
+## New in 1.9
+
+- **Reminders.** Just say it or type it: *“ingatkan aku jam 3 sore rapat”*, *“ingetin 30 menit lagi
+  angkat jemuran”*, *“remind me tomorrow at 9am to call Rina”*, *“setiap hari jam 21.00 minum obat”*,
+  or the short form `/ingat 10m minum air`. The pet reads the time itself, so it works offline and on
+  a small local model; anything it cannot read goes to the AI, which can set one too. When it is time
+  the pet wakes up, says it, and Windows shows a notification. Click the bubble for ten more minutes.
+  A reminder missed while the PC was off or asleep goes off as soon as it is back, marked as missed.
+  `/ingat` alone lists what is coming up; Settings → *Reminders and focus* lists them too, with ×
+  to delete and a form to add one by date and time.
+- **A focus timer.** `/fokus 25` (or *“fokus 50 menit nulis laporan”*, or the tray, or right-click →
+  *Focus for 25 minutes*) starts a session: a countdown sits over the pet's head and it keeps its
+  idle chatter to itself until the time is up, then tells you to take a short break. `/fokus stop`
+  ends it early. Both lengths are in Settings.
+- **Character packs.** A whole character in one `.pawpack` file — name, personality, voice choice,
+  topics it steers away from, and every pose. Settings → *Character packs* → **Save mine as a pack…**
+  to share yours, **Install a pack…** to add one someone shared, **Use** to put it on. The character
+  you had is kept, so **Switch back** undoes it. A pack carries no code, no keys and no other settings,
+  and every picture in it is checked to really be a picture. The format is described at the top of
+  `packs.js`.
+- **Topics it steers away from**, one per line, under *Character packs*.
+- **Fixes.** Settings now says when Windows keeps the push-to-talk shortcut for another app (it always
+  claimed it worked). The OpenAI key needed for hearing you through the cloud can be entered under
+  *Its ears* when the voice is ElevenLabs or local — before, its field was hidden. The workshop no
+  longer reads backup copies of the project (`backup-1.7\`, `.zip` files) or `.github\`. A reply's
+  mood word no longer flashes in the bubble while it streams in.
+- **Tests and automatic builds.** `npm test` runs the test suite (Node only, nothing to install).
+  On GitHub every pull request runs it, and *Actions → Windows build → Run workflow* builds the
+  installer and the portable `.exe`; pushing a `v…` tag also makes a release with both attached.
+
 ## New in 1.8
 
 - **An error log.** Every crash, uncaught error and window that fails to load is written to
@@ -88,6 +118,20 @@ npm run build
 
 The `.exe` installer and a portable build land in `dist/`. The installer is unsigned,
 so Windows SmartScreen will warn on first run — choose **More info → Run anyway**.
+
+On GitHub, *Actions → Windows build → Run workflow* does the same in the cloud: the two files
+appear under the run's **Artifacts**. Pushing a tag such as `v1.9.0` also publishes them as a release.
+
+## Run the tests
+
+```
+npm test
+```
+
+Plain Node 22 or newer; nothing else is needed. The tests cover reading reminders out of
+sentences, the focus timer, character packs and their zip files, the error log and counts,
+the workshop's no-go folders, the Indonesian translation of every string the app shows, and a
+start-up of the whole main process against a stand-in Electron.
 
 ## First five minutes
 
@@ -254,6 +298,9 @@ Turn the switch off entirely if you already have transparent PNGs.
 ```
 main.js               overlay window, tray, storage, all API calls
 diag.js               logs\errors.log, and the usage counts when they are switched on
+daily.js              reminders and the focus timer
+packs.js, zip.js      character packs (.pawpack files)
+renderer/when.js      reads “ingatkan aku jam 3 sore …” and “/fokus 25”
 services.js           starts Ollama / LM Studio / ComfyUI with the pet, keeps the model loaded
 posegen.js            every pose from one photo, through ComfyUI
 renderer/posegen.js   cuts a pose sheet into sprites
@@ -266,7 +313,9 @@ renderer/cutout.js    background removal
 Settings and poses are saved in `%APPDATA%/Desk Pet/store.json`. The API key is in
 `key.bin` beside it. `logs\` beside it holds what the local servers did (`services.log`),
 what they printed (`ollama.log`, `comfyui.log`), and every error (`errors.log`). The usage
-counts, if you switched them on, are in `stats.json`.
+counts, if you switched them on, are in `stats.json`. Reminders are in `reminders.json`, and
+installed character packs in `packs\` (the one you had before the last pack in
+`packs\_sebelumnya`).
 
 ## Known edges
 

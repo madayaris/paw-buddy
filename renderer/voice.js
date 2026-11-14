@@ -50,7 +50,6 @@ const Voice = (function () {
   let speechMs = 0, silenceMs = 0, utterMs = 0, onset = 0;
   let noise = 0.008;
   let muteUntil = 0;
-  let pttDone = null;
   let lastLevelAt = 0;
 
   /** Speech threshold: the room-noise setting, raised in a loud room. */

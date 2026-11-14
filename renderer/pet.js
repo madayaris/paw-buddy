@@ -102,6 +102,8 @@ let fileHover = false;
   bond = await window.pet.bondGet().catch(() => null);
   renderBond();
   await loadHistory();
+  upcoming = await window.pet.remindersList().catch(() => []);
+  showFocus(await window.pet.focusGet().catch(() => null));
   setTimeout(() => say(messages.length ? greeting() : `I live here now. Right-click me for the menu.`, 6500), 1200);
 })();
 
@@ -547,6 +549,7 @@ petEl.addEventListener("dblclick", () => { hush(); if (!panelOpen) togglePanel()
 
 function openMenu(x, y) {
   $("menuConvo").textContent = tr(convo ? "End voice chat" : "Voice chat — just talk");
+  $("menuFocus").textContent = focusLabel();
   menuEl.classList.add("on");
   const r = menuEl.getBoundingClientRect();
   menuEl.style.transform =
@@ -560,6 +563,8 @@ menuEl.addEventListener("click", (e) => {
   touch();
   if (act === "chat") togglePanel(true);
   else if (act === "file") window.pet.pickFiles();
+  else if (act === "focus") toggleFocus();
+  else if (act === "reminders") showReminders();
   else if (act === "listen") togglePtt();
   else if (act === "convo") toggleConvo();
   else if (act === "workshop") window.pet.openWorkshop();
@@ -737,6 +742,7 @@ function systemPrompt(ctx = {}, opts = {}) {
   });
   const facts = (ctx.facts || []).map((f) => `- ${f}`).join("\n");
   const canSearch = cfg.webSearch && cfg.provider !== "local";
+  const avoid = String(cfg.avoidTopics || "").split(/\n|;/).map((x) => x.trim()).filter(Boolean).slice(0, 12);
 
   return [
     `You are ${cfg.name}, a pet who lives on the edge of ${owner ? owner + "'s" : "someone's"} Windows desktop ` +
@@ -764,6 +770,11 @@ function systemPrompt(ctx = {}, opts = {}) {
         `mention a memory file:\n${facts}`
       : "",
     `It is now ${when}.`,
+    avoid.length
+      ? `Topics to steer away from: ${avoid.join("; ")}. If one comes up, say kindly that it is not something you ` +
+        `talk about and move on.`
+      : "",
+    dailyPrompt(),
     canSearch
       ? `You can search the web. Use it for anything current or checkable — news, prices, weather, scores, ` +
         `schedules, recent releases — and skip it for everything else.`
@@ -821,6 +832,8 @@ async function send(override, spoken = false) {
     drawMessage("user", typed);
     return draw(clipCmd[1].trim(), "video");
   }
+  // reminders and focus sessions it can set up by itself — works offline and on any model
+  if (!attachments.length && await handleDaily(typed, spoken)) return;
 
   const text = typed;
   if (busy || (!text && !attachments.length)) return;
@@ -953,6 +966,7 @@ async function send(override, spoken = false) {
   refreshTokens();
   if (wants) draw(wants[1].trim());
   else if (wantsClip) draw(wantsClip[1].trim(), "video");
+  actOnTags(res.text);
 
   const streamedBubble = !panelOpen && !!live;
   if (aloud) {
@@ -1086,7 +1100,6 @@ function wireVoice() {
   Voice.cb.transcript = (text, meta) => heard(text, meta);
   Voice.cb.error = (msg) => say(msg, 7000);
 
-  window.pet.onPtt(() => togglePtt());
   window.pet.onVoiceToggle(() => togglePtt());     // the global shortcut
   window.pet.onConvoToggle(() => toggleConvo());   // the tray
   window.pet.onSpeakTest(() => {
@@ -1204,7 +1217,7 @@ function heard(text, meta = {}) {
     }
   }
   wake();
-  if (outOfTokens) { say("Still out of tokens until tomorrow.", 3500); return; }
+  if (outOfTokens && !isDaily(t)) { say("Still out of tokens until tomorrow.", 3500); return; }
   if (busy) {
     // still answering the last thing: in a voice chat that means "stop, listen"; otherwise it waits its turn
     queuedSpeech = (queuedSpeech + " " + t).trim();
@@ -1304,6 +1317,213 @@ function inline(node, s) {
   return node;
 }
 
+/* ------------------------- reminders and focus ------------------------- */
+
+let focusNow = { phase: null };
+let focusTick = null;
+let upcoming = [];                      // reminders already set, soonest first
+let dueBatch = [], dueTimer = null;
+
+const lang = () => (I18N.lang === "id" ? "id" : "en");
+
+/** Would the pet handle this line itself? (Then it works even with no tokens left.) */
+function isDaily(t) {
+  if (When.parseFocus(t)) return true;
+  const r = When.parse(t, { name: cfg.name });
+  return !!r && !(r.error === "no-time" && !r.command);
+}
+
+/**
+ * A reminder or a focus session typed or said in plain words. Returns true when handled here;
+ * false hands the line to the AI (say, "ingatkan aku beli susu" with no time: it can ask when).
+ */
+async function handleDaily(typed, spoken) {
+  const f = When.parseFocus(typed);
+  const r = f ? null : When.parse(typed, { name: cfg.name });
+  if (!f && !r) return false;
+  if (r && r.error === "no-time" && !r.command) return false;
+
+  let reply;
+  if (f && f.stop) {
+    const done = await window.pet.focusStop().catch(() => null);
+    reply = done && done.stopped ? tr("Focus stopped. That still counts.") : tr("There is no focus session running.");
+  } else if (f) {
+    await window.pet.focusStart({ minutes: f.minutes, label: f.label }).catch(() => null);
+    reply = tr("Focus on — {n} minutes. I'll keep quiet until then.", { n: f.minutes });
+  } else if (r.list) {
+    inputEl.value = "";
+    showReminders();
+    return true;
+  } else if (r.error === "no-time") {
+    reply = tr("When should I remind you? Try “/ingat 10m stretch” or “/ingat tomorrow 9am call Rina”.");
+  } else if (r.error === "past") {
+    reply = tr("That time has already gone. Give me one that is still ahead.");
+  } else {
+    const res = await window.pet.remindersAdd({ at: r.at, text: r.text, repeat: r.repeat }).catch(() => null);
+    reply = res && res.ok ? confirmLine(res.item) : tr("I couldn't save that reminder.");
+  }
+
+  inputEl.value = "";
+  inputEl.style.height = "auto";
+  updateSend();
+  touch();
+  drawMessage("user", typed);
+  drawMessage("assistant", reply);
+  messages.push({ role: "user", content: [{ type: "text", text: typed }] },
+                { role: "assistant", content: [{ type: "text", text: reply }] });
+  persistHistory();
+  emote("happy", { n: 1 });
+  if (!panelOpen) say(reply, 6000);
+  if (spoken || convo) speakThen(reply, "happy");
+  return true;
+}
+
+function confirmLine(item) {
+  const when = When.describe(item.at, lang());
+  if (item.repeat === "daily") {
+    const time = new Date(item.at).toLocaleTimeString(lang() === "id" ? "id-ID" : "en-GB", { hour: "2-digit", minute: "2-digit" });
+    return item.text ? tr("Okay — every day at {time}: {text}.", { time, text: item.text })
+                     : tr("Okay — every day at {time}.", { time });
+  }
+  return item.text ? tr("Okay — I'll remind you {when}: {text}.", { when, text: item.text })
+                   : tr("Okay — I'll remind you {when}.", { when });
+}
+
+/** What the AI set up with its private tags. */
+async function actOnTags(text) {
+  const acts = When.fromTags(text);
+  for (const r of acts.remind) {
+    const res = await window.pet.remindersAdd(r).catch(() => null);
+    const line = res && res.ok
+      ? tr("⏰ reminder set — {when}", { when: When.describe(res.item.at, lang()) })
+      : tr("⏰ that reminder could not be saved");
+    listEl.append(el("div", "msg note", line));
+  }
+  if (acts.focus && acts.focus.stop) await window.pet.focusStop().catch(() => null);
+  else if (acts.focus) await window.pet.focusStart({ minutes: acts.focus.minutes }).catch(() => null);
+  listEl.scrollTop = listEl.scrollHeight;
+}
+
+/** What the AI needs to know to set reminders and respect a focus session. */
+function dailyPrompt() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const iso = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const list = upcoming.slice(0, 5).map((r) => `- ${When.describe(r.at, "en")}${r.repeat ? " (daily)" : ""}: ${r.text || "(no words)"}`);
+  return [
+    `You can set reminders and start a focus timer. When they ask to be reminded and the time is clear, confirm it ` +
+      `in your own words and add <remind at="YYYY-MM-DDTHH:MM">what to remind them of</remind> in their local time ` +
+      `(now ${iso}); add repeat="daily" for every day. If the time is unclear, ask first. To start a focus session ` +
+      `add <focus minutes="25"/>, and <focus stop/> to end one. These tags are never shown.`,
+    list.length ? `Reminders already set:\n${list.join("\n")}` : "",
+    focusNow.phase === "focus"
+      ? `They are in a focus session (${Math.ceil(Math.max(0, focusNow.remainingMs - (Date.now() - focusNow.seenAt)) / 60000)} minutes left). Keep replies short and help them back to the task.`
+      : "",
+  ].filter(Boolean).join("\n");
+}
+
+function showReminders() {
+  togglePanel(true);
+  if (!upcoming.length) {
+    drawMessage("assistant", tr("No reminders yet. Try “ingatkan aku jam 3 sore rapat” or “/ingat 10m drink water”."));
+    return;
+  }
+  const lines = upcoming.slice(0, 10).map((r) =>
+    `- **${When.describe(r.at, lang())}**${r.repeat ? " " + tr("(every day)") : ""} — ${r.text || tr("(no words)")}`);
+  drawMessage("assistant", tr("Coming up:") + "\n" + lines.join("\n") + "\n" + tr("Delete them in Settings → Reminders and focus."));
+}
+
+/* A reminder went off. Several at once (after the PC slept) are told together. */
+window.pet.onReminderDue((r) => {
+  dueBatch.push(r);
+  clearTimeout(dueTimer);
+  dueTimer = setTimeout(sayDue, 400);
+});
+
+function sayDue() {
+  const batch = dueBatch.splice(0);
+  if (!batch.length) return;
+  rouse();
+  squash();
+  emote("surprised", { n: 2 });
+  const what = (r) => r.text || tr("this is the reminder you asked for");
+  let line;
+  if (batch.length === 1) {
+    line = batch[0].late ? tr("⏰ Missed while you were away: {text}", { text: what(batch[0]) })
+                         : tr("⏰ {text}", { text: what(batch[0]) });
+  } else {
+    line = tr("⏰ {n} reminders:", { n: batch.length }) + " " + batch.map(what).join(" · ");
+  }
+  const m = drawMessage("assistant", line);
+  m.classList.add("reminder");
+  const one = batch.length === 1 ? batch[0] : null;
+  say(line + (one ? "\n" + tr("(click for 10 more minutes)") : ""), 60000, one ? async () => {
+    await window.pet.remindersSnooze({ text: one.text, minutes: 10 }).catch(() => null);
+    say(tr("Okay, again in 10 minutes."), 3000);
+  } : () => togglePanel(true));
+  speakThen(batch.length === 1 ? tr("Reminder: {text}", { text: what(batch[0]) }) : line.replace("⏰", ""), "surprised");
+}
+
+/** Wake up for something that matters (a reminder, the end of a focus session), tokens or not. */
+function rouse() {
+  touch();
+  if (!asleep) return;
+  asleep = false;
+  window.pet.reportSleeping(false);
+  a.until = 0;
+}
+
+window.pet.onReminders((list) => { upcoming = Array.isArray(list) ? list : []; });
+window.pet.onFocus((f) => showFocus(f));
+window.pet.onFocusEnd((e) => {
+  rouse();
+  if (e.kind === "focus") {
+    emote("proud", { n: 3 });
+    hearts(3);
+    const line = e.breakMinutes
+      ? tr("{n} minutes of focus — done! Take {b} minutes: stand up, drink something, look away from the screen.", { n: e.minutes, b: e.breakMinutes })
+      : tr("{n} minutes of focus — done! Nice work.", { n: e.minutes });
+    say(line, 15000);
+    speakThen(line, "proud");
+  } else {
+    const line = tr("Break's over. Click me for another round.");
+    say(line, 30000, () => window.pet.focusStart({}));
+    speakThen(line, "happy");
+  }
+});
+
+function focusLabel() {
+  if (focusNow.phase === "focus") return tr("Stop focusing");
+  if (focusNow.phase === "break") return tr("End the break");
+  return tr("Focus for {n} minutes", { n: cfg?.focusMinutes || 25 });
+}
+
+async function toggleFocus() {
+  if (focusNow.phase) { await window.pet.focusStop(); say("Focus stopped. That still counts.", 3500); }
+  else {
+    await window.pet.focusStart({});
+    say(tr("Focus on — {n} minutes. I'll keep quiet until then.", { n: cfg.focusMinutes || 25 }), 5000);
+  }
+}
+
+/** The countdown over its head. */
+function showFocus(f) {
+  focusNow = f && f.phase ? { ...f, seenAt: Date.now() } : { phase: null };
+  const badge = $("focusBadge");
+  clearInterval(focusTick);
+  if (!focusNow.phase) { badge.classList.remove("on", "break"); return; }
+  const paint = () => {
+    const left = Math.max(0, focusNow.remainingMs - (Date.now() - focusNow.seenAt));
+    const mm = Math.floor(left / 60000), ss = Math.floor((left % 60000) / 1000);
+    const t = `${mm}:${String(ss).padStart(2, "0")}`;
+    badge.textContent = focusNow.phase === "focus" ? tr("Focus {t}", { t }) : tr("Break {t}", { t });
+  };
+  badge.classList.add("on");
+  badge.classList.toggle("break", focusNow.phase === "break");
+  paint();
+  focusTick = setInterval(paint, 1000);
+}
+
 /* ------------------------------ sleep + idle ------------------------------ */
 
 function touch() { lastInteraction = Date.now(); }
@@ -1357,7 +1577,7 @@ async function housekeeping() {
     return sleep("idle");
   }
   if (asleep || busy || panelOpen || dragging || speakingNow || convo || Voice.mode === "ptt" || Voice.capturing) return;
-  if (!cfg.chatter || quietHours()) return;
+  if (!cfg.chatter || quietHours() || focusNow.phase === "focus") return;   // focusing: no chit-chat
   if (Date.now() - lastSpoke < cfg.chatterMinutes * 60000) return;
 
   chatter();
