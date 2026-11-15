@@ -953,7 +953,10 @@ $("posePhoto").onchange = async () => {
     sel.append(o);
   });
   if (!usable) {
-    return note("autoNote", "Neither way is ready yet. The quick one only needs an SDXL checkpoint picked under Its hands.", "bad");
+    const elsewhere = (r.engines || []).some((e) => e.missingModels.some((m) => /not in the ComfyUI/.test(m)));
+    return note("autoNote", elsewhere
+      ? tr("The ComfyUI at {url} does not have the models picked under Its hands. Press “Load lists from ComfyUI” there and pick ones it has, or close the other ComfyUI that is using that address.", { url: r.server || cfg.comfyUrl })
+      : "Neither way is ready yet. The quick one only needs an SDXL checkpoint picked under Its hands.", "bad");
   }
   syncEngineFields();
   note("autoNote", "");

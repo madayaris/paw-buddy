@@ -593,7 +593,8 @@
     "Nice work.": "Kerja bagus.",
     "Install a character pack": "Pasang paket karakter",
     "Save this character as a pack": "Simpan karakter ini jadi paket",
-    "Character pack": "Paket karakter"
+    "Character pack": "Paket karakter",
+    "The ComfyUI at {url} does not have the models picked under Its hands. Press “Load lists from ComfyUI” there and pick ones it has, or close the other ComfyUI that is using that address.": "ComfyUI di {url} tidak punya model yang dipilih di Tangannya. Tekan “Muat daftar dari ComfyUI” di sana lalu pilih yang ada, atau tutup ComfyUI lain yang memakai alamat itu."
   };
 
   let lang = "en";

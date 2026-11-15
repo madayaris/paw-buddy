@@ -1,7 +1,7 @@
 {
   "name": "desk-pet",
   "productName": "Desk Pet",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "description": "Your own pet, living on your Windows desktop, doubling as an assistant.",
   "main": "main.js",
   "author": "You",
@@ -36,6 +36,7 @@
       "daily.js",
       "zip.js",
       "packs.js",
+      "comfycheck.js",
       "renderer/**/*",
       "assets/**/*"
     ],

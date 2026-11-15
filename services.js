@@ -10,6 +10,9 @@
  *    LM Studio  `lms server start` when the address is on port 1234.
  *    ComfyUI    started hidden when drawing is on and its start file is
  *               known — found on the drives once, or picked in Settings.
+ *               If another program's ComfyUI already holds the port and
+ *               has none of the models picked in Settings, Desk Pet's own
+ *               is started on the next free port and the address follows.
  *
  *  A heartbeat every few minutes keeps the model loaded and starts the
  *  server again if it stopped. A message that finds it stopped starts it
@@ -20,6 +23,8 @@
  *  Everything it does goes to logs\services.log in the app folder, and
  *  what the servers print goes to logs\ollama.log and logs\comfyui.log.
  * ------------------------------------------------------------------ */
+
+const comfycheck = require("./comfycheck.js");
 
 module.exports = function services(ctx) {
   const { app, fs, path } = ctx;
@@ -427,9 +432,9 @@ module.exports = function services(ctx) {
   }
 
   /** How to start ComfyUI from the file the user has: hidden, no browser tab. */
-  function comfyPlan(file) {
+  function comfyPlan(file, atPort) {
     const f = path.resolve(file);
-    const port = String(portOf(comfyRoot()) || 8188);
+    const port = String(atPort || portOf(comfyRoot()) || 8188);
     const dir = path.dirname(f);
     const py = path.join(dir, "python_embeded", "python.exe");
     const main = path.join(dir, "ComfyUI", "main.py");
@@ -459,29 +464,98 @@ module.exports = function services(ctx) {
       if (!s.imageGen) return false;
       const root = comfyRoot();
       if (!root) return false;
-      if (await answers(root + "/system_stats")) return true;
+      if (await answers(root + "/system_stats")) {
+        if (owned.comfyui || s.autoStartServers === false || !onThisPC(root)) return true;
+        if (!(await someoneElses(root))) return true;
+        return startOwnBeside(root, reason);
+      }
       if (s.autoStartServers === false || !onThisPC(root)) return false;
 
-      let file = String(s.comfyStart || "").trim();
-      if (!file || !exists(file)) {
-        const day = 24 * 3600 * 1000;
-        if (Date.now() - (s.comfySearchedAt || 0) < day && !file) return false;   // looked already today
-        log("looking for ComfyUI on this PC…");
-        file = await findComfy();
-        setStore({ comfyStart: file, comfySearchedAt: Date.now() });
-        log(file ? `found ComfyUI: ${file}` : "no ComfyUI folder found — pick its start file in Settings");
-        if (!file) return false;
-      }
-
-      const plan = comfyPlan(file);
-      if (!plan) { log(`do not know how to start ${file}`); return false; }
-      log(`starting ComfyUI${reason ? " (" + reason + ")" : ""}: ${plan.exe} ${plan.args.join(" ")}`);
-      const child = launch("comfyui", plan.exe, plan.args, plan);
-      if (!child) return false;
-      const ok = await waitFor(root + "/system_stats", COMFY_START_WAIT, child);
-      log(ok ? "ComfyUI is up" : "ComfyUI did not come up — see logs\\comfyui.log");
-      return ok;
+      const file = await comfyStartFile();
+      if (!file) return false;
+      return startComfy(file, portOf(root), reason, root);
     });
+  }
+
+  /**
+   * Is the ComfyUI answering here another program's rather than the one Desk Pet starts?
+   * Yes when Desk Pet's is a portable install (its own python_embeded) but this one is not,
+   * or when it has none of the models picked in Settings.
+   */
+  async function someoneElses(root) {
+    const s = getStore();
+    const start = String(s.comfyStart || "").trim();
+    if (start && exists(path.join(path.dirname(path.resolve(start)), "python_embeded"))) {
+      try {
+        const r = await fetch(root + "/system_stats", { signal: AbortSignal.timeout(4000) });
+        const j = await r.json();
+        if (j?.system?.embedded_python === false) {
+          log(`the ComfyUI at ${root} is not the portable one in ${path.dirname(path.resolve(start))} ` +
+              `(ComfyUI ${j.system.comfyui_version || "?"}, ${j.system.deploy_environment || "own python"})`);
+          return true;
+        }
+      } catch {}
+    }
+    return comfycheck.lacksPicked(root, s);
+  }
+
+  /** The ComfyUI start file from Settings, or one found on the drives (looked for once a day). */
+  async function comfyStartFile() {
+    const s = getStore();
+    let file = String(s.comfyStart || "").trim();
+    if (file && exists(file)) return file;
+    const day = 24 * 3600 * 1000;
+    if (Date.now() - (s.comfySearchedAt || 0) < day && !file) return "";   // looked already today
+    log("looking for ComfyUI on this PC…");
+    file = await findComfy();
+    setStore({ comfyStart: file, comfySearchedAt: Date.now() });
+    log(file ? `found ComfyUI: ${file}` : "no ComfyUI folder found — pick its start file in Settings");
+    return file;
+  }
+
+  async function startComfy(file, port, reason, root) {
+    const plan = comfyPlan(file, port);
+    if (!plan) { log(`do not know how to start ${file}`); return false; }
+    log(`starting ComfyUI${reason ? " (" + reason + ")" : ""}: ${plan.exe} ${plan.args.join(" ")}`);
+    const child = launch("comfyui", plan.exe, plan.args, plan);
+    if (!child) return false;
+    const ok = await waitFor(root + "/system_stats", COMFY_START_WAIT, child);
+    log(ok ? "ComfyUI is up" : "ComfyUI did not come up — see logs\\comfyui.log");
+    return ok;
+  }
+
+  /**
+   * Something answers on the ComfyUI port, but it has none of the models picked in Settings —
+   * typically a ComfyUI another program started (ComfyUI Desktop, another app's own copy).
+   * Leave it alone and use Desk Pet's own ComfyUI on the next free port instead.
+   */
+  async function startOwnBeside(root, reason) {
+    const file = await comfyStartFile();
+    if (!file) {
+      log(`the ComfyUI at ${root} has none of the models picked in Settings, and there is no ComfyUI start file to run instead`);
+      return true;   // let the request go; it will say which model is missing
+    }
+    log(`the ComfyUI at ${root} belongs to another program, or has none of the models picked in Settings — leaving it alone`);
+    const first = portOf(root) || 8188;
+    for (let port = first + 1; port <= first + 10; port++) {
+      const alt = `http://127.0.0.1:${port}`;
+      if (await answers(alt + "/system_stats")) {
+        if (await someoneElses(alt)) continue;                // someone else's too
+        moveComfy(root, alt, "found Desk Pet's ComfyUI already running there");
+        return true;
+      }
+      log(`starting Desk Pet's own ComfyUI on port ${port}`);
+      const ok = await startComfy(file, port, reason, alt);
+      if (ok) moveComfy(root, alt, "started there");
+      return ok;
+    }
+    log("no free port near " + first + " for a second ComfyUI");
+    return true;
+  }
+
+  function moveComfy(from, to, why) {
+    setStore({ comfyUrl: to });
+    log(`ComfyUI address changed from ${from} to ${to} (${why})`);
   }
 
   /* ------------------------------ lifecycle ------------------------------ */

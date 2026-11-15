@@ -30,6 +30,12 @@ you work, catches files you drag onto it, and answers with Claude.
   *Its ears* when the voice is ElevenLabs or local — before, its field was hidden. The workshop no
   longer reads backup copies of the project (`backup-1.7\`, `.zip` files) or `.github\`. A reply's
   mood word no longer flashes in the bubble while it streams in.
+- **Every pose from one photo works again when another ComfyUI is running** (1.9.1). If a ComfyUI that
+  another program started (ComfyUI Desktop, say) already holds the port and does not have the models
+  picked under *Its hands*, Desk Pet leaves it alone, starts its own ComfyUI on the next free port and
+  moves its address there. When ComfyUI does turn a job down, the reason now says which model file it
+  did not have, instead of `prompt_outputs_failed_validation`; and the files are checked before the
+  nine poses start, so one clear message replaces nine identical failures.
 - **Tests and automatic builds.** `npm test` runs the test suite (Node only, nothing to install).
   On GitHub every pull request runs it, and *Actions → Windows build → Run workflow* builds the
   installer and the portable `.exe`; pushing a `v…` tag also makes a release with both attached.
@@ -302,6 +308,7 @@ daily.js              reminders and the focus timer
 packs.js, zip.js      character packs (.pawpack files)
 renderer/when.js      reads “ingatkan aku jam 3 sore …” and “/fokus 25”
 services.js           starts Ollama / LM Studio / ComfyUI with the pet, keeps the model loaded
+comfycheck.js         says which model file ComfyUI is missing; spots another program's ComfyUI
 posegen.js            every pose from one photo, through ComfyUI
 renderer/posegen.js   cuts a pose sheet into sprites
 preload.js            the bridge between them
