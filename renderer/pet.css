@@ -220,3 +220,12 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 /* ------------------------------ voice chat ------------------------------ */
 #pet.convo #micRing{opacity:.95;border-color:#7FD6A8}
 #pet.convo.hearing #micRing{border-color:#F4EEDE;box-shadow:0 0 18px 4px rgba(127,214,168,.6)}
+
+/* ---------------------------- the focus timer ---------------------------- */
+#focusBadge{position:absolute;top:2px;left:50%;transform:translateX(-50%);display:none;
+  padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;letter-spacing:.02em;
+  font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none;
+  color:var(--paper);background:rgba(42,53,66,.88);box-shadow:0 2px 8px rgba(0,0,0,.25)}
+#focusBadge.on{display:block}
+#focusBadge.break{background:rgba(70,120,90,.9)}
+.msg.reminder .body{border-left:3px solid var(--brass)}

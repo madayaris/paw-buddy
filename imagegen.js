@@ -6,6 +6,8 @@
  *  change (prompt, size, seed, checkpoint) get filled in per request.
  * ------------------------------------------------------------------ */
 
+const comfycheck = require("./comfycheck.js");
+
 module.exports = function attach(ctx) {
   const { app, ipcMain, dialog, fs, path } = ctx;
   const getStore = ctx.getStore;
@@ -217,6 +219,8 @@ module.exports = function attach(ctx) {
     if (kind === "video" && !s.videoGen) return { error: "video-off" };
     const graph = buildWorkflow(prompt, s, kind);
     if (!graph) return { error: kind === "video" ? "wan-nomodel" : "comfy-nomodel" };
+    const gone = await comfycheck.missingFiles(b, graph).catch(() => []);
+    if (gone.length) return { error: "comfy-reject", detail: comfycheck.describeMissing(gone, b) };
 
     await freeTextModel();
 
@@ -231,7 +235,7 @@ module.exports = function attach(ctx) {
       );
       if (!res.ok) {
         let detail = "";
-        try { const j = await res.json(); detail = JSON.stringify(j?.error || j).slice(0, 220); } catch {}
+        try { detail = comfycheck.explain(await res.json()); } catch {}
         return { error: "comfy-reject", status: res.status, detail };
       }
       id = (await res.json())?.prompt_id;

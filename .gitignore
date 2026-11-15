@@ -27,3 +27,6 @@ Thumbs.db
 desktop.ini
 /gitignore
 .DS_Store
+
+# reminders kept by the app (they live in %APPDATA%\Desk Pet too)
+reminders.json

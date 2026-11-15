@@ -4,7 +4,7 @@
  * ------------------------------------------------------------------ */
 
 module.exports = function attach(ctx) {
-  const { app, ipcMain, dialog, globalShortcut, BrowserWindow, path, fs } = ctx;
+  const { app, ipcMain, dialog, globalShortcut, path, fs } = ctx;
   const getStore = ctx.getStore;
   const saveStore = ctx.saveStore;
   const petWin = () => ctx.getPetWin();
@@ -15,38 +15,32 @@ module.exports = function attach(ctx) {
     try { return await run(c.signal); } finally { clearTimeout(t); }
   }
 
-  function normBase(raw) {
-    let u = String(raw || "").trim().replace(/\/+$/, "");
-    if (!u) return "";
-    if (!/^https?:\/\//i.test(u)) u = "http://" + u;
-    if (!/\/v\d+$/.test(u)) u += "/v1";
-    return u;
-  }
-
-  
-  
-  
   /* ---------------------------- the hotkey ---------------------------- */
 
   let currentHotkey = "";
+  let lastResult = { ok: true };
   function registerHotkey() {
     const s = getStore();
     if (currentHotkey) { globalShortcut.unregister(currentHotkey); currentHotkey = ""; }
-    if (s.listenMode === "off" || !s.hotkey) return { ok: true };
+    if (s.listenMode === "off" || !s.hotkey) return (lastResult = { ok: true });
     try {
       const ok = globalShortcut.register(s.hotkey, () => petWin()?.webContents.send("voice-toggle"));
       if (ok) currentHotkey = s.hotkey;
-      return { ok, taken: !ok };
+      lastResult = { ok, taken: !ok };
     } catch (e) {
-      return { ok: false, detail: e.message };
+      lastResult = { ok: false, detail: e.message };   // not a shortcut Windows understands
     }
+    return lastResult;
   }
+  /** How the last attempt went, for the settings window. */
+  const hotkeyStatus = () => lastResult;
   ipcMain.handle("hotkey:apply", () => registerHotkey());
 
   /* ------------------------ the workshop (self-dev) ------------------------ */
 
   const ALLOWED = new Set([".js", ".css", ".html", ".json", ".md"]);
-  const BLOCKED = /(^|[\\/])(node_modules|\.git|dist|out|release|backups)([\\/]|$)/i;
+  // build output, other copies of the project (backup-1.7, deskpet-old.zip) and git's own files stay untouched
+  const BLOCKED = /(^|[\\/])(node_modules|\.git|\.github|dist|out|release|backups?|backup[-_ ][^\\/]*|[^\\/]*\.zip)([\\/]|$)/i;
 
   function projectRoot() {
     const s = getStore();
@@ -217,5 +211,5 @@ module.exports = function attach(ctx) {
     }
   });
 
-  return { registerHotkey };
+  return { registerHotkey, hotkeyStatus };
 };

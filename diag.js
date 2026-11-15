@@ -7,7 +7,9 @@
  *  stats.json        only while Settings → "Count how I use it" is on:
  *                    per day, how many minutes the pet was out while you
  *                    were at the PC, and how many chats, voice turns, voice
- *                    chats, pets, files, drawings and clips. Counts only —
+ *                    chats, pets, files, drawings, clips, reminders that
+ *                    went off, focus sessions and character packs put on.
+ *                    Counts only —
  *                    never what was said, typed, sent or drawn.
  *
  *  Nothing here is sent anywhere. Settings can copy a summary to the
@@ -18,10 +20,11 @@
 
 const crypto = require("crypto");
 
-const EVENTS = ["opens", "minutes", "chats", "voice", "convos", "pets", "files", "draws", "clips", "errors"];
+const EVENTS = ["opens", "minutes", "chats", "voice", "convos", "pets", "files", "draws", "clips", "errors",
+  "reminders", "focus", "focusMinutes", "packs"];
 /* What a window may count; the rest are counted in the main process. */
 const FROM_WINDOWS = new Set(["convos", "pets", "files", "draws", "clips"]);
-const USES = ["chats", "voice", "convos", "pets", "files", "draws", "clips"];
+const USES = ["chats", "voice", "convos", "pets", "files", "draws", "clips", "reminders", "focus"];
 const KEEP_DAYS = 400;
 const MAX_LOG = 1_000_000;
 

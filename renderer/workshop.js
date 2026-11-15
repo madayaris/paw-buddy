@@ -40,7 +40,7 @@ async function refreshRoot() {
       "Point it at the folder you run npm start from and it can edit that instead.", "bad");
     return false;
   }
-  if (snap.error) { note("rootNote", "Could not read the project: " + snap.detail, "bad"); return false; }
+  if (snap.error) { note("rootNote", tr("Could not read the project:") + " " + snap.detail, "bad"); return false; }
   note("rootNote", `Editing ${snap.files.length} files in ${snap.root} — version ${snap.version}.`);
   return true;
 }
@@ -84,7 +84,7 @@ $("draft").onclick = async () => {
   });
 
   $("draft").disabled = false;
-  if (res.error) return note("status", "The model could not answer: " + (res.detail || res.error), "bad");
+  if (res.error) return note("status", tr("The model could not answer:") + " " + (res.detail || res.error), "bad");
 
   try {
     const raw = res.text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
@@ -126,7 +126,7 @@ $("apply").onclick = async () => {
   $("apply").disabled = true;
   const r = await window.pet.devApply(plan.files);
   $("apply").disabled = false;
-  if (r.error) return note("status", "Nothing was written: " + (r.detail || r.error), "bad");
+  if (r.error) return note("status", tr("Nothing was written:") + " " + (r.detail || r.error), "bad");
   note("status", `${r.count} file(s) rewritten. The old ones are in backup ${r.backup}.`, "ok");
   $("plan").hidden = true;
   plan = null;
@@ -224,7 +224,7 @@ async function loadBackups() {
     btn.onclick = async () => {
       if (!confirm(`Put back the ${b.files} file(s) from ${b.name}?`)) return;
       const res = await window.pet.devRestore(b.name);
-      if (res.error) return note("status", "Restore failed: " + (res.detail || res.error), "bad");
+      if (res.error) return note("status", tr("Restore failed:") + " " + (res.detail || res.error), "bad");
       note("status", `${res.count} file(s) restored.`, "ok");
       await refreshRoot();
       if (confirm(tr("Restart Desk Pet now?"))) window.pet.devRelaunch();
@@ -244,7 +244,7 @@ $("checkNow").onclick = async () => {
   note("updateNote", "Looking…");
   const r = await window.pet.checkUpdate();
   if (r.error === "update-unset") return note("updateNote", "Set a release feed first.", "bad");
-  if (r.error) return note("updateNote", "Could not reach the feed: " + (r.detail || r.status), "bad");
+  if (r.error) return note("updateNote", tr("Could not reach the feed:") + " " + (r.detail || r.status), "bad");
   if (!r.newer) return note("updateNote", `You are on ${r.current}, which is the newest.`, "ok");
   note("updateNote", `Version ${r.latest} is out — you have ${r.current}.`, "ok");
   if (r.page && confirm(`Version ${r.latest} is available. Open the download page?`)) {

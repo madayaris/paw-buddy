@@ -98,6 +98,22 @@
     </section>
 
     <section>
+      <h2>Character packs</h2>
+      <p class="note">A pack is a whole character in one file: its name, personality, voice choice and every pose.
+        Install one someone shared, or save yours to share. Putting a pack on keeps the character you had,
+        so you can switch back.</p>
+      <p class="note" id="packCurrent"></p>
+      <div class="row">
+        <button id="packInstall" class="primary">Install a pack…</button>
+        <button id="packExport" class="ghost">Save mine as a pack…</button>
+      </div>
+      <div class="packs" id="packList" data-no-i18n></div>
+      <label class="field"><span>Topics it steers away from — one per line</span>
+        <textarea id="avoidTopics" rows="3" maxlength="1200" placeholder="politics&#10;my ex"></textarea></label>
+      <p class="note" id="packNote"></p>
+    </section>
+
+    <section>
       <h2>Talking to you</h2>
       <label class="switch"><span>Say something while idle</span><input id="chatter" type="checkbox" /></label>
       <label class="field"><span>Every <b id="everyVal">8</b> minutes</span>
@@ -108,6 +124,30 @@
       </div>
       <label class="field"><span>Nap after <b id="napVal">30</b> minutes of nothing — 0 turns it off</span>
         <input id="nap" type="range" min="0" max="180" /></label>
+    </section>
+
+    <section>
+      <h2>Reminders and focus</h2>
+      <p class="note">Just tell it: “ingatkan aku jam 3 sore rapat”, “remind me in 20 minutes to stretch”, or
+        “/ingat besok 9 pagi bayar listrik”. For a focus session say “/fokus 25” — it keeps quiet until the time is up,
+        then tells you to take a break.</p>
+      <div class="facts" id="reminderList" data-no-i18n></div>
+      <div class="row">
+        <label class="field"><span>Remind me of</span><input id="remText" maxlength="200" placeholder="Call Rina" /></label>
+        <label class="field"><span>At</span><input id="remAt" type="datetime-local" /></label>
+      </div>
+      <div class="row">
+        <label class="switch grow"><span>Every day</span><input id="remDaily" type="checkbox" /></label>
+        <button id="remAdd" class="ghost">Add reminder</button>
+      </div>
+      <p class="note" id="remNote"></p>
+      <div class="row">
+        <label class="field"><span>Focus for <b id="focusVal">25</b> minutes</span>
+          <input id="focusMinutes" type="range" min="5" max="120" step="5" /></label>
+        <label class="field"><span>then a break of <b id="breakVal">5</b> minutes</span>
+          <input id="breakMinutes" type="range" min="0" max="30" /></label>
+      </div>
+      <label class="switch"><span>Also show a Windows notification</span><input id="reminderNotify" type="checkbox" /></label>
     </section>
 
     <section>
@@ -345,7 +385,12 @@
               <option value="gpt-4o-transcribe">gpt-4o-transcribe — most accurate</option>
               <option value="whisper-1">whisper-1</option>
             </select></label>
-          <p class="note">Uses the OpenAI key saved under Its voice → Cloud → OpenAI.</p>
+          <div id="sttKeyBox">
+            <label class="field"><span>OpenAI API key — the same one the OpenAI voice uses</span>
+              <div class="row"><input id="sttOpenaiKey" type="password" placeholder="sk-…" autocomplete="off" />
+                <button id="saveSttOpenai" class="ghost">Save</button></div></label>
+          </div>
+          <p class="note" id="sttKeyNote"></p>
         </div>
         <div id="sttLocalBox">
           <label class="field"><span>Whisper server</span>
@@ -487,6 +532,7 @@
 
   <script src="i18n.js"></script>
   <script src="cutout.js"></script>
+  <script src="when.js"></script>
   <script src="posegen.js"></script>
   <script src="settings.js"></script>
 </body>

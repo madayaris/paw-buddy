@@ -1,0 +1,55 @@
+/* Boots main.js against the stand-in Electron in its own process, drives a few
+   IPC calls, and prints what it saw as one line of JSON for boot.test.js. */
+
+const fs = require("fs");
+const path = require("path");
+const zip = require("../../zip.js");
+const { install } = require("./fake-electron.js");
+
+const t = install({ takenShortcuts: process.argv.includes("--taken") ? ["CommandOrControl+Shift+Space"] : [] });
+const call = (ch, ...args) => t.handlers[ch]({ sender: { isDestroyed: () => false, send() {} } }, ...args);
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+require("../../main.js");
+
+(async () => {
+  t.ready();
+  await new Promise((r) => setTimeout(r, 300));
+  const out = { handlers: Object.keys(t.handlers).sort(), ons: Object.keys(t.ons).sort() };
+
+  const st = await call("state:get");
+  out.hotkeyOk = st.hotkeyOk;
+  out.defaults = { focusMinutes: st.focusMinutes, breakMinutes: st.breakMinutes, reminderNotify: st.reminderNotify, packId: st.packId };
+
+  await call("state:set", { statsOn: true, name: "Oyen", personality: "Cuek tapi sayang.",
+    poses: { idle: "data:image/png;base64," + PNG, walk: ["data:image/png;base64," + PNG] } });
+
+  // reminders and focus
+  const add = await call("reminders:add", { text: "minum air", at: Date.now() + 3600000 });
+  out.reminderAdded = !!add.ok;
+  out.reminders = (await call("reminders:list")).map((r) => r.text);
+  await call("focus:start", { minutes: 25 });
+  out.focus = (await call("focus:get")).phase;
+  out.trayFocus = t.trayTemplate.map((i) => i.label).filter(Boolean).find((l) => /fokus|focus/i.test(l));
+  await call("focus:stop");
+  out.focusAfterStop = (await call("focus:get")).phase;
+
+  // a pack: save the character, install it again, put it on
+  const file = path.join(t.userData, "oyen.pawpack");
+  t.saveDialog = { canceled: false, filePath: file };
+  out.exported = await call("packs:export", {});
+  out.zipNames = zip.read(fs.readFileSync(file)).map((e) => e.name).sort();
+  t.openDialog = { canceled: false, filePaths: [file] };
+  out.imported = await call("packs:import");
+  await call("state:set", { name: "Someone else" });
+  out.applied = await call("packs:apply", "oyen");
+  const after = await call("state:get");
+  out.afterApply = { name: after.name, packId: after.packId, idle: String(after.poses.idle).slice(0, 22) };
+  out.packs = (await call("packs:list")).map((p) => p.id).sort();
+
+  const s = await call("diag:summary");
+  out.counts = { reminders: s.totals.reminders, focus: s.totals.focus, packs: s.totals.packs };
+
+  console.log("RESULT " + JSON.stringify(out));
+  process.exit(0);
+})().catch((e) => { console.log("RESULT " + JSON.stringify({ crashed: String(e && e.stack || e) })); process.exit(1); });

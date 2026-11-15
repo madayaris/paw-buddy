@@ -14,6 +14,8 @@
  *  before anything is submitted.
  * ------------------------------------------------------------------ */
 
+const comfycheck = require("./comfycheck.js");
+
 module.exports = function attach(ctx) {
   const { ipcMain } = ctx;
   const getStore = ctx.getStore;
@@ -160,13 +162,17 @@ module.exports = function attach(ctx) {
       return { error: "comfy-down", detail: e.message };
     }
     const s = getStore();
-    const out = Object.entries(ENGINES).map(([id, e]) => ({
-      id,
-      label: e.label,
-      missingNodes: e.nodes.filter((n) => !known.has(n)),
-      missingModels: e.ready(s),
-    }));
-    return { engines: out };
+    const out = [];
+    for (const [id, e] of Object.entries(ENGINES)) {
+      const missingModels = e.ready(s);
+      // picked in Settings, but is the file in the ComfyUI that will run it?
+      if (!missingModels.length) {
+        const gone = await comfycheck.missingFiles(b, e.graph(s, "check", "check.png"));
+        for (const m of gone) missingModels.push(`${m.value} (not in the ComfyUI at ${b})`);
+      }
+      out.push({ id, label: e.label, missingNodes: e.nodes.filter((n) => !known.has(n)), missingModels });
+    }
+    return { engines: out, server: b };
   });
 
   /* ------------------------- the generation run ------------------------- */
@@ -198,7 +204,7 @@ module.exports = function attach(ctx) {
     );
     if (!res.ok) {
       let detail = "";
-      try { const j = await res.json(); detail = JSON.stringify(j?.error || j).slice(0, 240); } catch {}
+      try { detail = comfycheck.explain(await res.json()); } catch {}
       throw new Error(detail || `ComfyUI rejected the workflow (${res.status})`);
     }
     const id = (await res.json())?.prompt_id;
@@ -244,6 +250,9 @@ module.exports = function attach(ctx) {
     if (!engine) return { error: "engine-unknown" };
     const missing = engine.ready(s);
     if (missing.length) return { error: "engine-unready", detail: missing.join(", ") };
+    // every file it names must be in this ComfyUI — otherwise all nine fail the same way
+    const gone = await comfycheck.missingFiles(b, engine.graph(s, "check", "check.png"));
+    if (gone.length) return { error: "engine-unready", detail: comfycheck.describeMissing(gone, b) };
 
     const only = Array.isArray(req.slots) && req.slots.length
       ? POSES.filter((p) => req.slots.includes(p.slot))

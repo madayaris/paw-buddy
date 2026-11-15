@@ -63,6 +63,27 @@ contextBridge.exposeInMainWorld("pet", {
   diagOpenLogs: () => ipcRenderer.invoke("diag:openLogs"),
   diagReset: () => ipcRenderer.invoke("diag:reset"),
 
+  // reminders and the focus timer (daily.js)
+  remindersList: () => ipcRenderer.invoke("reminders:list"),
+  remindersAdd: (req) => ipcRenderer.invoke("reminders:add", req),
+  remindersRemove: (id) => ipcRenderer.invoke("reminders:remove", id),
+  remindersSnooze: (req) => ipcRenderer.invoke("reminders:snooze", req),
+  focusStart: (req) => ipcRenderer.invoke("focus:start", req),
+  focusStop: () => ipcRenderer.invoke("focus:stop"),
+  focusGet: () => ipcRenderer.invoke("focus:get"),
+  onReminderDue: on("reminder:due"),
+  onReminders: on("reminders"),
+  onFocus: on("focus"),
+  onFocusEnd: on("focus:end"),
+
+  // character packs (packs.js)
+  packsList: () => ipcRenderer.invoke("packs:list"),
+  packsImport: () => ipcRenderer.invoke("packs:import"),
+  packsApply: (id) => ipcRenderer.invoke("packs:apply", id),
+  packsRemove: (id) => ipcRenderer.invoke("packs:remove", id),
+  packsExport: (meta) => ipcRenderer.invoke("packs:export", meta),
+  packsRestore: () => ipcRenderer.invoke("packs:restorePrevious"),
+
   reportHitboxes: (boxes) => ipcRenderer.send("hitboxes", boxes),
   reportSleeping: (v) => ipcRenderer.send("sleeping", v),
   reportConvo: (v) => ipcRenderer.send("convo", v),
@@ -85,7 +106,6 @@ contextBridge.exposeInMainWorld("pet", {
   onVoiceToggle: on("voice-toggle"),
   onImageProgress: on("image-progress"),
   onPoseProgress: on("pose-progress"),
-  onPtt: on("ptt"),
   onSpeakTest: on("speak-test"),
   onConvoToggle: on("convo-toggle"),
 });

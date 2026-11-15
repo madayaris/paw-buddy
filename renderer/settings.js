@@ -25,6 +25,8 @@ const SLOTS = [
   keyNote();
   usageNote();
   statsNote();
+  refreshReminders();
+  refreshPacks();
 })();
 
 $("min").onclick = () => window.pet.minimiseWindow();
@@ -48,6 +50,10 @@ function fill() {
   $("startup").checked = cfg.launchOnStartup;
   $("autoStartServers").checked = cfg.autoStartServers !== false;
   $("statsOn").checked = !!cfg.statsOn;
+  $("focusMinutes").value = cfg.focusMinutes || 25; $("focusVal").textContent = cfg.focusMinutes || 25;
+  $("breakMinutes").value = cfg.breakMinutes ?? 5; $("breakVal").textContent = cfg.breakMinutes ?? 5;
+  $("reminderNotify").checked = cfg.reminderNotify !== false;
+  $("avoidTopics").value = cfg.avoidTopics || "";
 
   $("localUrl").value = cfg.localUrl || "";
   $("localModel").value = cfg.localModel || "";
@@ -154,6 +160,8 @@ $("uiLang").addEventListener("click", async (e) => {
   buildPoses();
   keyNote();
   usageNote();
+  refreshReminders();
+  refreshPacks();
 });
 
 $("webSearch").addEventListener("change", () => patch({ webSearch: $("webSearch").checked }));
@@ -377,7 +385,11 @@ const readDataURL = (file) =>
     r.readAsDataURL(file);
   });
 
-window.pet.onState((s) => { cfg = { ...cfg, ...s }; });
+window.pet.onState((s) => {
+  const packChanged = !!cfg && (s.packId !== cfg.packId || s.name !== cfg.name);
+  cfg = { ...cfg, ...s };
+  if (packChanged) refreshPacks();
+});
 
 
 /* ------------------------------ the brain ------------------------------ */
@@ -492,6 +504,7 @@ function fillVoice() {
 
   segOn("listenMode", cfg.listenMode || "ptt");
   $("hotkey").value = cfg.hotkey || "";
+  if (cfg.hotkeyOk === false && cfg.listenMode !== "off") hotkeyNote({ ok: false, taken: true });
   $("wakeWord").checked = cfg.wakeWord !== false;
   $("wakeName").value = cfg.wakeName || "";
   $("wakeName").placeholder = cfg.name || "Biscuit";
@@ -526,21 +539,24 @@ function showVoice() {
   show("wakeNameField", cfg.wakeWord !== false);
   show("sttCloudBox", cfg.sttSource !== "local");
   show("sttLocalBox", cfg.sttSource === "local");
+  // hearing through OpenAI needs its key even when the voice is ElevenLabs or local, where that field is hidden
+  show("sttKeyBox", !(cfg.voiceOn !== false && cloud && cfg.ttsCloud !== "elevenlabs"));
 }
 
 function keyNotes() {
   const k = cfg.hasKeys || {};
   note("openaiNote", k.openai ? "A key is saved." : "No key yet — get one at platform.openai.com.", k.openai ? "ok" : "bad");
   note("elevenNote", k.elevenlabs ? "A key is saved." : "No key yet — get one at elevenlabs.io.", k.elevenlabs ? "ok" : "bad");
+  note("sttKeyNote", k.openai ? "Uses the OpenAI key you saved." : "No OpenAI key yet — hearing you through the cloud needs one.", k.openai ? "ok" : "bad");
 }
 
-async function saveNamedKey(name, inputId) {
+async function saveNamedKey(name, inputId, noteId) {
   const v = $(inputId).value.trim();
   const ok = await window.pet.setKeyNamed(name, v);
   $(inputId).value = "";
   cfg.hasKeys = { ...(cfg.hasKeys || {}), [name]: !!v && ok !== false };
   keyNotes();
-  if (!v) note(name === "openai" ? "openaiNote" : "elevenNote", "Key removed.", "ok");
+  if (!v) note(noteId || (name === "openai" ? "openaiNote" : "elevenNote"), "Key removed.", "ok");
 }
 
 function fillElevenSelect(list) {
@@ -587,12 +603,23 @@ onSeg("ttsLocal", (v) => patch({ ttsLocal: v }));
 onSeg("sttSource", (v) => patch({ sttSource: v }));
 onSeg("listenMode", async (v) => {
   await patch({ listenMode: v });
-  const r = await window.pet.applyHotkey();
-  if (r && r.taken) note("earNote", tr("Windows would not give up {hotkey}. Pick another combination.", { hotkey: cfg.hotkey }), "bad");
+  hotkeyNote(await window.pet.applyHotkey());
 });
+
+/** Say so when Windows would not hand over the shortcut; `told` also confirms a good one. */
+function hotkeyNote(r, told) {
+  if (!r || r.ok) {
+    if (told) note("earNote", tr("Shortcut set to {hotkey}.", { hotkey: cfg.hotkey }), "ok");
+    return;
+  }
+  note("earNote", r.detail
+    ? tr("{hotkey} is not a shortcut Windows understands — try something like CommandOrControl+Shift+Space.", { hotkey: cfg.hotkey })
+    : tr("Windows would not give up {hotkey}. Pick another combination.", { hotkey: cfg.hotkey }), "bad");
+}
 
 $("saveOpenai").onclick = () => saveNamedKey("openai", "openaiKey");
 $("saveEleven").onclick = () => saveNamedKey("elevenlabs", "elevenKey");
+$("saveSttOpenai").onclick = () => saveNamedKey("openai", "sttOpenaiKey", "sttKeyNote");
 
 $("loadEleven").onclick = async () => {
   note("elevenNote", "Loading…");
@@ -636,11 +663,7 @@ $("pickPiperModel").onclick = async () => {
 
 $("hotkey").addEventListener("change", async () => {
   await patch({ hotkey: $("hotkey").value.trim() });
-  const r = await window.pet.applyHotkey();
-  note("earNote", r && r.ok
-    ? tr("Shortcut set to {hotkey}.", { hotkey: cfg.hotkey })
-    : `Windows would not give up that combination — something else owns it.`,
-    r && r.ok ? "ok" : "bad");
+  hotkeyNote(await window.pet.applyHotkey(), true);
 });
 
 $("testVoice").onclick = async () => {
@@ -930,7 +953,10 @@ $("posePhoto").onchange = async () => {
     sel.append(o);
   });
   if (!usable) {
-    return note("autoNote", "Neither way is ready yet. The quick one only needs an SDXL checkpoint picked under Its hands.", "bad");
+    const elsewhere = (r.engines || []).some((e) => e.missingModels.some((m) => /not in the ComfyUI/.test(m)));
+    return note("autoNote", elsewhere
+      ? tr("The ComfyUI at {url} does not have the models picked under Its hands. Press “Load lists from ComfyUI” there and pick ones it has, or close the other ComfyUI that is using that address.", { url: r.server || cfg.comfyUrl })
+      : "Neither way is ready yet. The quick one only needs an SDXL checkpoint picked under Its hands.", "bad");
   }
   syncEngineFields();
   note("autoNote", "");
@@ -1049,4 +1075,148 @@ $("applyPoses").onclick = async () => {
   showPanel(null);
   buildPoses();
   note("autoNote", n === 1 ? tr("1 slot filled.") : tr("{n} slots filled.", { n }), "ok");
+};
+
+
+/* ------------------------- reminders and focus ------------------------- */
+
+const lang = () => (I18N.lang === "id" ? "id" : "en");
+
+async function refreshReminders(list) {
+  const items = list || await window.pet.remindersList?.().catch(() => []) || [];
+  const host = $("reminderList");
+  host.replaceChildren();
+  items.forEach((r) => {
+    const row = document.createElement("div");
+    row.className = "fact";
+    const when = document.createElement("span");
+    when.className = "when";
+    when.textContent = When.describe(r.at, lang()) + (r.repeat === "daily" ? " ↻" : "");
+    if (r.repeat === "daily") when.title = tr("every day");
+    const t = document.createElement("span");
+    t.textContent = r.text || tr("(no words)");
+    const x = document.createElement("button");
+    x.textContent = "×";
+    x.title = tr("Delete this reminder");
+    x.onclick = async () => { await window.pet.remindersRemove(r.id); refreshReminders(); };
+    row.append(when, t, x);
+    host.append(row);
+  });
+  if (!items.length) note("remNote", "No reminders yet.");
+  else if ($("remNote").textContent === tr("No reminders yet.")) note("remNote", "");
+}
+window.pet.onReminders?.((list) => refreshReminders(list));
+
+function defaultRemAt() {
+  // the next full hour, as datetime-local wants it
+  const d = new Date(Date.now() + 3600000);
+  d.setMinutes(0, 0, 0);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:00`;
+}
+$("remAt").value = defaultRemAt();
+
+$("remAdd").onclick = async () => {
+  const text = $("remText").value.trim();
+  const v = $("remAt").value;
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(v);
+  if (!m) return note("remNote", "Pick a date and time first.", "bad");
+  const at = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime();
+  const r = await window.pet.remindersAdd({ text, at, repeat: $("remDaily").checked ? "daily" : null });
+  if (!r || r.error) {
+    return note("remNote", r && r.error === "past" ? "That time has already gone." :
+                           r && r.error === "full" ? "That is the most reminders it can keep." : "That reminder could not be saved.", "bad");
+  }
+  $("remText").value = "";
+  $("remDaily").checked = false;
+  note("remNote", tr("Set for {when}.", { when: When.describe(r.item.at, lang()) }), "ok");
+  refreshReminders();
+};
+
+bindRange("focusMinutes", "focusVal", (v) => patch({ focusMinutes: v }));
+bindRange("breakMinutes", "breakVal", (v) => patch({ breakMinutes: v }));
+$("reminderNotify").addEventListener("change", () => patch({ reminderNotify: $("reminderNotify").checked }));
+
+/* ---------------------------- character packs ---------------------------- */
+
+$("avoidTopics").addEventListener("change", () => patch({ avoidTopics: $("avoidTopics").value.trim() }));
+
+function packProblem(r) {
+  const d = r.detail ? ` (${r.detail})` : "";
+  switch (r.error) {
+    case "not-zip": case "corrupt": return tr("That file is not a working pack") + d + ".";
+    case "too-big": case "too-many": return tr("That pack is too big") + d + ".";
+    case "no-manifest": case "bad-manifest": case "bad-format": return tr("That pack's pack.json has a problem") + d + ".";
+    case "missing-image": case "bad-image": case "no-idle": return tr("A picture in that pack has a problem") + d + ".";
+    default: return tr("That did not work") + d + ".";
+  }
+}
+
+async function refreshPacks() {
+  const list = await window.pet.packsList?.().catch(() => []) || [];
+  const host = $("packList");
+  host.replaceChildren();
+  $("packCurrent").textContent = cfg.packName
+    ? tr("Wearing the pack “{name}”.", { name: cfg.packName })
+    : tr("Your own character — made here in Settings.");
+  for (const p of list) {
+    const card = document.createElement("div");
+    card.className = "pack" + (p.current ? " current" : "");
+    const pic = document.createElement("div");
+    pic.className = "pic";
+    if (p.preview) { const img = document.createElement("img"); img.src = p.preview; img.alt = ""; pic.append(img); }
+    else pic.textContent = "?";
+    const info = document.createElement("div");
+    info.className = "info";
+    const b = document.createElement("b");
+    b.textContent = p.previous ? tr("Your previous character") : p.name;
+    info.append(b);
+    if (p.broken) info.append(document.createTextNode(tr("Could not be read.")));
+    else {
+      const by = [p.author && tr("by {who}", { who: p.author }), p.license, p.version && "v" + p.version].filter(Boolean).join(" · ");
+      if (!p.previous && by) info.append(document.createTextNode(by));
+      if (p.description) { const d = document.createElement("div"); d.className = "desc"; d.textContent = p.description; info.append(d); }
+    }
+    const acts = document.createElement("div");
+    acts.className = "acts";
+    const use = document.createElement("button");
+    use.className = "use";
+    use.textContent = p.current ? tr("In use") : p.previous ? tr("Switch back") : tr("Use");
+    use.disabled = !!p.current || !!p.broken;
+    use.onclick = async () => {
+      const r = p.previous ? await window.pet.packsRestore() : await window.pet.packsApply(p.id);
+      if (r.error) return note("packNote", packProblem(r), "bad");
+      cfg = { ...cfg, ...(await window.pet.getState()) };
+      fill();
+      buildPoses();
+      note("packNote", tr("{name} is here.", { name: r.name }), "ok");
+      refreshPacks();
+    };
+    const del = document.createElement("button");
+    del.textContent = tr("Delete");
+    del.onclick = async () => {
+      if (!confirm(tr("Delete the pack “{name}” from this PC?", { name: p.previous ? tr("Your previous character") : p.name }))) return;
+      await window.pet.packsRemove(p.id);
+      refreshPacks();
+    };
+    acts.append(use, del);
+    info.append(acts);
+    card.append(pic, info);
+    host.append(card);
+  }
+}
+
+$("packInstall").onclick = async () => {
+  const r = await window.pet.packsImport();
+  if (!r || r.cancelled) return;
+  if (r.error) return note("packNote", packProblem(r), "bad");
+  note("packNote", tr(r.replaced ? "Updated “{name}”. Press Use to put it on." : "Installed “{name}”. Press Use to put it on.", { name: r.pack.name }), "ok");
+  refreshPacks();
+};
+
+$("packExport").onclick = async () => {
+  const r = await window.pet.packsExport({});
+  if (!r || r.cancelled) return;
+  if (r.error) return note("packNote", r.error === "no-idle" ? "Give it a resting pose first — a pack needs at least that one." : packProblem(r), "bad");
+  note("packNote", tr("Saved to {file}. Send that file to share your character.", { file: r.file }), "ok");
 };
