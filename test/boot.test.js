@@ -24,6 +24,14 @@ test("main process boots and wires its handlers", () => {
     assert.ok(out.handlers.includes(ch), "missing handler " + ch);
   }
   assert.ok(out.ons.includes("diag:track"));
+  for (const gone of ["image:make", "image:models", "image:save", "pose:make", "pose:engines"]) {
+    assert.ok(!out.handlers.includes(gone), "still has " + gone);
+  }
+  assert.deepEqual(out.leftovers, [], "settings of removed features are dropped");
+  assert.deepEqual(out.looks, { movement: "roam", chatTheme: "paper", name: "Biscuit" });
+  assert.deepEqual(out.trayMoves, { label: "Cara bergerak",
+    items: [["Jalan-jalan di layar", true], ["Di sekitar sini", false], ["Diam di tempat", false]] });
+  assert.equal(out.afterTrayStay, "stay");
   assert.deepEqual(out.defaults, { focusMinutes: 25, breakMinutes: 5, reminderNotify: true, packId: "" });
   assert.equal(out.hotkeyOk, true);
 

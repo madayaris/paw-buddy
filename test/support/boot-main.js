@@ -10,6 +10,12 @@ const t = install({ takenShortcuts: process.argv.includes("--taken") ? ["Command
 const call = (ch, ...args) => t.handlers[ch]({ sender: { isDestroyed: () => false, send() {} } }, ...args);
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
+// settings saved by 1.9, with drawing and clips switched on
+fs.writeFileSync(path.join(t.userData, "store.json"), JSON.stringify({
+  name: "Biscuit", imageGen: true, videoGen: true, comfyUrl: "http://127.0.0.1:8189", comfyModel: "x.safetensors",
+  imgSteps: 30, fluxUnet: "f", wanUnet: "w", vidFps: 24, poseEngine: "img2img", freeTextModel: true, drawTuning: 1,
+}));
+
 require("../../main.js");
 
 (async () => {
@@ -19,6 +25,11 @@ require("../../main.js");
 
   const st = await call("state:get");
   out.hotkeyOk = st.hotkeyOk;
+  out.leftovers = Object.keys(st).filter((k) => /^(imageGen|videoGen|comfy|img|flux|wan|vid|poseEngine|freeTextModel|drawTuning)/.test(k));
+  out.looks = { movement: st.movement, chatTheme: st.chatTheme, name: st.name };
+  const moves = t.trayTemplate.find((i) => i.submenu && i.submenu.some((x) => x.type === "radio" && /diam/i.test(x.label)));
+  out.trayMoves = moves ? { label: moves.label, items: moves.submenu.map((x) => [x.label, x.checked]) } : null;
+  if (moves) { moves.submenu[2].click(); out.afterTrayStay = (await call("state:get")).movement; await call("state:set", { movement: "roam" }); }
   out.defaults = { focusMinutes: st.focusMinutes, breakMinutes: st.breakMinutes, reminderNotify: st.reminderNotify, packId: st.packId };
 
   await call("state:set", { statsOn: true, name: "Oyen", personality: "Cuek tapi sayang.",

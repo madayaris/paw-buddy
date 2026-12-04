@@ -4,6 +4,23 @@ Your own pet, cut out of a real photo, living on your Windows desktop. It walks 
 the bottom of the screen, talks in speech bubbles, throws out jokes and advice while
 you work, catches files you drag onto it, and answers with Claude.
 
+## New in 1.10
+
+- **Drawing, clips and poses from one photo are gone.** The pet no longer makes pictures or
+  videos, and Desk Pet no longer starts ComfyUI. Settings → *Its hands* is gone with them, and
+  so is *From one photo…*; filling the poses from a **pose sheet** stays. The old drawing
+  settings are cleared from `store.json` on first start, and a ComfyUI that an older version
+  started is still stopped when Desk Pet quits. Asked for a picture, the pet now says it cannot.
+- **How it moves.** Settings → *How it looks* → *How it moves*: **Walks around** (as before),
+  **Stays nearby** (a short stretch either side of where you put it), or **Stays in place** — no
+  walking, but it still breathes, looks around, reacts and talks. Drag it anywhere and that
+  becomes its spot. Also in the right-click menu (*Stay right here* / *Walk around again*) and
+  in the tray (*How it moves*).
+- **Chat look.** Five looks for the chat panel, the speech bubble and the menu: **Paper** (the
+  warm, ruled-paper default), **Night** (dark), **Pastel**, **Ocean** and **Mono** (plain black
+  on white). Pick one in Settings → *How it looks* → *Chat look*, or with the palette button at
+  the top of the chat.
+
 ## New in 1.9
 
 - **Reminders.** Just say it or type it: *“ingatkan aku jam 3 sore rapat”*, *“ingetin 30 menit lagi
@@ -202,35 +219,19 @@ goes to sleep for the rest of the day.
 
 ## Filling every pose at once
 
-Settings → How it looks → **From one photo…** or **From a pose sheet…**
+Settings → How it looks → **From a pose sheet…**
 
-Nine separate generations give you nine slightly different animals. One picture holding
-every pose gives you one animal nine times. That is the whole trick, and both routes here
-rely on it.
+Nine separate pictures give you nine slightly different animals. One picture holding
+every pose gives you one animal nine times. That is the whole trick.
 
-**From a pose sheet** takes a picture that already holds several poses — made in ComfyUI,
-or anywhere else — and cuts it up. It drops the background, finds the islands of pixels
-left behind, attaches small marks (Zzz, motion lines, sparkles) to the nearest pose, and
-hands back one transparent sprite each. No model needed, nothing to install.
+**From a pose sheet** takes a picture that already holds several poses — drawn, generated
+elsewhere, or photographed — and cuts it up. It drops the background, finds the islands of
+pixels left behind, attaches small marks (Zzz, motion lines, sparkles) to the nearest pose,
+and hands back one transparent sprite each. No model needed, nothing to install.
 
-**From one photo** hands the photo to ComfyUI (started for you if it is not running) and asks
-for each of the nine poses in turn, with the text model let out of the GPU meanwhile. Two engines:
-
-| Engine | Needs | Keeps the pet looking like itself |
-| --- | --- | --- |
-| FLUX Kontext | the Kontext model, both text encoders, its VAE | yes — it is an edit model |
-| SDXL img2img | any checkpoint you already have | roughly, and less so the further the pose moves |
-
-Before anything is submitted the app asks ComfyUI which nodes it actually has and greys
-out whatever is not ready, with the reason. A missing model is named rather than left to
-surface as a shape-mismatch error halfway through.
-
-Either way the result lands in a review grid. Every sprite has a dropdown for which slot
-it belongs in, and nothing touches the pet until you press **Use these**.
-
-Poses are generated on white, because that is what the cutout handles best. If a sprite
-comes out with patches of background still attached, nudge *How much to erase* and import
-the sheet again.
+The result lands in a review grid. Every sprite has a dropdown for which slot it belongs in,
+and nothing touches the pet until you press **Use these**. If a sprite comes out with patches
+of background still attached, nudge *How much to erase* and import the sheet again.
 
 ## Voice
 
@@ -307,9 +308,7 @@ diag.js               logs\errors.log, and the usage counts when they are switch
 daily.js              reminders and the focus timer
 packs.js, zip.js      character packs (.pawpack files)
 renderer/when.js      reads “ingatkan aku jam 3 sore …” and “/fokus 25”
-services.js           starts Ollama / LM Studio / ComfyUI with the pet, keeps the model loaded
-comfycheck.js         says which model file ComfyUI is missing; spots another program's ComfyUI
-posegen.js            every pose from one photo, through ComfyUI
+services.js           starts Ollama / LM Studio with the pet, keeps the model loaded
 renderer/posegen.js   cuts a pose sheet into sprites
 preload.js            the bridge between them
 renderer/pet.*        the pet: movement, poses, bubbles, chat panel
@@ -319,7 +318,7 @@ renderer/cutout.js    background removal
 
 Settings and poses are saved in `%APPDATA%/Desk Pet/store.json`. The API key is in
 `key.bin` beside it. `logs\` beside it holds what the local servers did (`services.log`),
-what they printed (`ollama.log`, `comfyui.log`), and every error (`errors.log`). The usage
+what they printed (`ollama.log`), and every error (`errors.log`). The usage
 counts, if you switched them on, are in `stats.json`. Reminders are in `reminders.json`, and
 installed character packs in `packs\` (the one you had before the last pack in
 `packs\_sebelumnya`).

@@ -32,6 +32,7 @@
       <button data-do="hush">Stop talking</button>
       <button data-do="file">Send a file…</button>
       <button data-do="focus" id="menuFocus">Focus for 25 minutes</button>
+      <button data-do="stay" id="menuStay">Stay right here</button>
       <button data-do="reminders">My reminders</button>
       <button data-do="sleep">Take a nap</button>
       <button data-do="settings">Settings</button>
@@ -44,8 +45,16 @@
         <span id="panelName">Biscuit</span>
         <span id="bondPill"></span>
         <span id="tokenPill"></span>
+        <button id="themeBtn" aria-label="Chat look" title="Chat look"><svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M10 2.2a7.8 7.8 0 1 0 0 15.6c1.1 0 1.8-.8 1.8-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7h2.1a3.2 3.2 0 0 0 3.2-3.2C17.8 5.3 14.3 2.2 10 2.2Zm-4.4 8.6a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4Zm2-3.6a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4Zm4.8 0a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4Zm2.4 3.6a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4Z"/></svg></button>
         <button id="newChat" aria-label="Start a fresh chat" title="Start a fresh chat — it still remembers you">↺</button>
         <button id="panelClose" aria-label="Close">✕</button>
+        <div id="themePop" role="menu">
+          <button data-theme="paper" class="swatch-paper" title="Paper" aria-label="Paper"></button>
+          <button data-theme="night" class="swatch-night" title="Night" aria-label="Night"></button>
+          <button data-theme="pastel" class="swatch-pastel" title="Pastel" aria-label="Pastel"></button>
+          <button data-theme="ocean" class="swatch-ocean" title="Ocean" aria-label="Ocean"></button>
+          <button data-theme="mono" class="swatch-mono" title="Mono" aria-label="Mono"></button>
+        </div>
       </header>
       <div id="list" data-no-i18n></div>
       <div id="composer">

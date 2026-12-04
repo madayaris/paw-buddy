@@ -8,11 +8,6 @@
  *               its port, then the model is loaded into the GPU with a
  *               one-token answer and kept loaded while the pet runs.
  *    LM Studio  `lms server start` when the address is on port 1234.
- *    ComfyUI    started hidden when drawing is on and its start file is
- *               known — found on the drives once, or picked in Settings.
- *               If another program's ComfyUI already holds the port and
- *               has none of the models picked in Settings, Desk Pet's own
- *               is started on the next free port and the address follows.
  *
  *  A heartbeat every few minutes keeps the model loaded and starts the
  *  server again if it stopped. A message that finds it stopped starts it
@@ -21,22 +16,21 @@
  *  servers you started yourself are left running.
  *
  *  Everything it does goes to logs\services.log in the app folder, and
- *  what the servers print goes to logs\ollama.log and logs\comfyui.log.
+ *  what Ollama prints goes to logs\ollama.log.
+ *
+ *  (Up to 1.9 it could also start ComfyUI for drawing. That is gone; a
+ *  ComfyUI an older version started is still stopped when Desk Pet quits.)
  * ------------------------------------------------------------------ */
-
-const comfycheck = require("./comfycheck.js");
 
 module.exports = function services(ctx) {
   const { app, fs, path } = ctx;
   const { spawn } = require("child_process");
   const getStore = ctx.getStore;
-  const setStore = ctx.setStore || (() => {});
 
   const WIN = process.platform === "win32";
   const KEEP_ALIVE = "30m";                  // refreshed long before it runs out
   const HEARTBEAT_MS = 4 * 60 * 1000;
   const LLM_START_WAIT = 60000;
-  const COMFY_START_WAIT = 150000;           // custom nodes can make ComfyUI slow to open
 
   const logDir = () => path.join(app.getPath("userData"), "logs");
   const ownedFile = () => path.join(app.getPath("userData"), "services-owned.json");
@@ -44,7 +38,6 @@ module.exports = function services(ctx) {
   let owned = {};          // name -> { pid, image } for servers this app started
   let lmsStarted = "";     // the lms.exe that started LM Studio's server, if we did
   let warmedModel = "";    // the model this app keeps loaded in Ollama
-  let drawing = false;     // ComfyUI has the GPU; do not load the text model back yet
   let stopping = false;
   let heartbeat = null;
   let changeTimer = null;
@@ -72,7 +65,6 @@ module.exports = function services(ctx) {
   }
 
   const exists = (p) => { try { return !!p && fs.existsSync(p); } catch { return false; } };
-  const has = (p) => fs.promises.access(p).then(() => true, () => false);
 
   function single(name, run) {
     if (!inflight[name]) inflight[name] = run().finally(() => { inflight[name] = null; });
@@ -89,7 +81,6 @@ module.exports = function services(ctx) {
     return u.replace(/^(https?:\/\/)localhost(?=[:/]|$)/i, "$1127.0.0.1");
   }
   const llmRoot = () => rootOf(getStore().localUrl);
-  const comfyRoot = () => rootOf(getStore().comfyUrl);
 
   function onThisPC(u) {
     try {
@@ -306,7 +297,7 @@ module.exports = function services(ctx) {
   function warm(reason = "") {
     return single("warm", async () => {
       const s = getStore();
-      if (s.autoStartServers === false || drawing || stopping) return false;
+      if (s.autoStartServers === false || stopping) return false;
       const root = llmRoot();
       const model = String(s.localModel || "").trim();
       if (!root || !model) return false;
@@ -344,7 +335,7 @@ module.exports = function services(ctx) {
   /** Every few minutes: still running? still loaded? */
   async function beat() {
     const s = getStore();
-    if (s.autoStartServers === false || drawing || stopping || !localInUse(s)) return;
+    if (s.autoStartServers === false || stopping || !localInUse(s)) return;
     const root = llmRoot();
     if (!root || !s.localModel) return;
     if (!(await answers(root + "/"))) {
@@ -361,203 +352,6 @@ module.exports = function services(ctx) {
     }
   }
 
-  /* ----------------------------- the hands ----------------------------- */
-
-  /** A ComfyUI portable folder: its own python and ComfyUI\main.py. */
-  async function portableIn(dir) {
-    if (!(await has(path.join(dir, "python_embeded", "python.exe")))) return "";
-    if (!(await has(path.join(dir, "ComfyUI", "main.py")))) return "";
-    for (const n of ["run_nvidia_gpu.bat", "run_nvidia_gpu_fast_fp16_accumulation.bat", "run_nvidia_gpu_fast.bat", "run_amd_gpu.bat", "run_cpu.bat"]) {
-      if (await has(path.join(dir, n))) return path.join(dir, n);
-    }
-    return path.join(dir, "ComfyUI", "main.py");
-  }
-
-  /** Look once for a ComfyUI portable folder on the drives and in the usual places. */
-  async function findComfy() {
-    const SKIP = /^(windows|program files( \(x86\))?|programdata|\$recycle\.bin|system volume information|recovery|perflogs|appdata|node_modules|\$.*|\..*)$/i;
-    const queue = [];
-    if (WIN) for (const d of "CDEFGHIJKLM") { const r = d + ":\\"; if (exists(r)) queue.push([r, 3]); }
-    for (const k of ["desktop", "downloads", "documents", "home"]) {
-      try { queue.push([app.getPath(k), 2]); } catch {}
-    }
-    let budget = 3000;
-
-    async function children(dir) {
-      try {
-        return (await fs.promises.readdir(dir, { withFileTypes: true }))
-          .filter((e) => e.isDirectory() && !SKIP.test(e.name))
-          .map((e) => ({ name: e.name, full: path.join(dir, e.name) }));
-      } catch { return []; }
-    }
-    async function underComfy(dir, depth) {
-      const hit = await portableIn(dir);
-      if (hit || depth <= 0) return hit;
-      for (const c of await children(dir)) {
-        const h = await underComfy(c.full, depth - 1);
-        if (h) return h;
-      }
-      return "";
-    }
-
-    while (queue.length && budget-- > 0) {
-      const [dir, left] = queue.shift();
-      for (const c of await children(dir)) {
-        if (/comfy/i.test(c.name)) {
-          const hit = await underComfy(c.full, 2);
-          if (hit) return hit;
-        }
-        if (left > 1) queue.push([c.full, left - 1]);
-      }
-    }
-    return "";
-  }
-
-  /** The flags the user put on the main.py line of their .bat (say --lowvram). */
-  function batFlags(bat) {
-    try {
-      const line = fs.readFileSync(bat, "utf8").split(/\r?\n/)
-        .find((l) => /main\.py/i.test(l) && !/^\s*(rem\b|::)/i.test(l)) || "";
-      const after = line.split(/main\.py/i)[1] || "";
-      const parts = after.trim().split(/\s+/).filter(Boolean);
-      const out = [];
-      for (let i = 0; i < parts.length; i++) {
-        const p = parts[i];
-        if (/^--(port|disable-auto-launch|windows-standalone-build)$/i.test(p)) { if (/^--port$/i.test(p)) i++; continue; }
-        if (/^[&|>]/.test(p)) break;
-        out.push(p);
-      }
-      return out;
-    } catch { return []; }
-  }
-
-  /** How to start ComfyUI from the file the user has: hidden, no browser tab. */
-  function comfyPlan(file, atPort) {
-    const f = path.resolve(file);
-    const port = String(atPort || portOf(comfyRoot()) || 8188);
-    const dir = path.dirname(f);
-    const py = path.join(dir, "python_embeded", "python.exe");
-    const main = path.join(dir, "ComfyUI", "main.py");
-    if (/\.(bat|cmd)$/i.test(f) && exists(py) && exists(main)) {
-      return {
-        exe: py, cwd: dir, image: "python.exe",
-        args: ["-s", main, "--windows-standalone-build", ...batFlags(f), "--disable-auto-launch", "--port", port],
-      };
-    }
-    if (/main\.py$/i.test(f)) {
-      const root = path.dirname(dir);
-      const ownPy = path.join(root, "python_embeded", "python.exe");
-      const venvPy = path.join(dir, ".venv", "Scripts", "python.exe");
-      const pyExe = exists(ownPy) ? ownPy : exists(venvPy) ? venvPy : "python";
-      return { exe: pyExe, cwd: exists(ownPy) ? root : dir, image: "python.exe", args: ["-s", f, "--disable-auto-launch", "--port", port] };
-    }
-    if (/\.(bat|cmd)$/i.test(f)) {
-      return { exe: process.env.ComSpec || "cmd.exe", cwd: dir, image: "cmd.exe", verbatim: true, args: ["/d", "/s", "/c", `"${f}"`] };
-    }
-    if (/\.exe$/i.test(f)) return { exe: f, cwd: dir, args: [] };
-    return null;
-  }
-
-  function ensureComfy(reason = "") {
-    return single("comfy", async () => {
-      const s = getStore();
-      if (!s.imageGen) return false;
-      const root = comfyRoot();
-      if (!root) return false;
-      if (await answers(root + "/system_stats")) {
-        if (owned.comfyui || s.autoStartServers === false || !onThisPC(root)) return true;
-        if (!(await someoneElses(root))) return true;
-        return startOwnBeside(root, reason);
-      }
-      if (s.autoStartServers === false || !onThisPC(root)) return false;
-
-      const file = await comfyStartFile();
-      if (!file) return false;
-      return startComfy(file, portOf(root), reason, root);
-    });
-  }
-
-  /**
-   * Is the ComfyUI answering here another program's rather than the one Desk Pet starts?
-   * Yes when Desk Pet's is a portable install (its own python_embeded) but this one is not,
-   * or when it has none of the models picked in Settings.
-   */
-  async function someoneElses(root) {
-    const s = getStore();
-    const start = String(s.comfyStart || "").trim();
-    if (start && exists(path.join(path.dirname(path.resolve(start)), "python_embeded"))) {
-      try {
-        const r = await fetch(root + "/system_stats", { signal: AbortSignal.timeout(4000) });
-        const j = await r.json();
-        if (j?.system?.embedded_python === false) {
-          log(`the ComfyUI at ${root} is not the portable one in ${path.dirname(path.resolve(start))} ` +
-              `(ComfyUI ${j.system.comfyui_version || "?"}, ${j.system.deploy_environment || "own python"})`);
-          return true;
-        }
-      } catch {}
-    }
-    return comfycheck.lacksPicked(root, s);
-  }
-
-  /** The ComfyUI start file from Settings, or one found on the drives (looked for once a day). */
-  async function comfyStartFile() {
-    const s = getStore();
-    let file = String(s.comfyStart || "").trim();
-    if (file && exists(file)) return file;
-    const day = 24 * 3600 * 1000;
-    if (Date.now() - (s.comfySearchedAt || 0) < day && !file) return "";   // looked already today
-    log("looking for ComfyUI on this PC…");
-    file = await findComfy();
-    setStore({ comfyStart: file, comfySearchedAt: Date.now() });
-    log(file ? `found ComfyUI: ${file}` : "no ComfyUI folder found — pick its start file in Settings");
-    return file;
-  }
-
-  async function startComfy(file, port, reason, root) {
-    const plan = comfyPlan(file, port);
-    if (!plan) { log(`do not know how to start ${file}`); return false; }
-    log(`starting ComfyUI${reason ? " (" + reason + ")" : ""}: ${plan.exe} ${plan.args.join(" ")}`);
-    const child = launch("comfyui", plan.exe, plan.args, plan);
-    if (!child) return false;
-    const ok = await waitFor(root + "/system_stats", COMFY_START_WAIT, child);
-    log(ok ? "ComfyUI is up" : "ComfyUI did not come up — see logs\\comfyui.log");
-    return ok;
-  }
-
-  /**
-   * Something answers on the ComfyUI port, but it has none of the models picked in Settings —
-   * typically a ComfyUI another program started (ComfyUI Desktop, another app's own copy).
-   * Leave it alone and use Desk Pet's own ComfyUI on the next free port instead.
-   */
-  async function startOwnBeside(root, reason) {
-    const file = await comfyStartFile();
-    if (!file) {
-      log(`the ComfyUI at ${root} has none of the models picked in Settings, and there is no ComfyUI start file to run instead`);
-      return true;   // let the request go; it will say which model is missing
-    }
-    log(`the ComfyUI at ${root} belongs to another program, or has none of the models picked in Settings — leaving it alone`);
-    const first = portOf(root) || 8188;
-    for (let port = first + 1; port <= first + 10; port++) {
-      const alt = `http://127.0.0.1:${port}`;
-      if (await answers(alt + "/system_stats")) {
-        if (await someoneElses(alt)) continue;                // someone else's too
-        moveComfy(root, alt, "found Desk Pet's ComfyUI already running there");
-        return true;
-      }
-      log(`starting Desk Pet's own ComfyUI on port ${port}`);
-      const ok = await startComfy(file, port, reason, alt);
-      if (ok) moveComfy(root, alt, "started there");
-      return ok;
-    }
-    log("no free port near " + first + " for a second ComfyUI");
-    return true;
-  }
-
-  function moveComfy(from, to, why) {
-    setStore({ comfyUrl: to });
-    log(`ComfyUI address changed from ${from} to ${to} (${why})`);
-  }
-
   /* ------------------------------ lifecycle ------------------------------ */
 
   async function bringUp(reason) {
@@ -566,7 +360,6 @@ module.exports = function services(ctx) {
     if (localInUse(s) && s.localModel) {
       if (await ensureLocal(reason)) await warm(reason);
     }
-    if (s.imageGen) await ensureComfy(reason);
   }
 
   /** Once, after the pet is on screen. */
@@ -585,29 +378,11 @@ module.exports = function services(ctx) {
   }
 
   /** Settings changed something these servers care about. */
-  const WATCH = ["provider", "localUrl", "localModel", "chatterLocal", "autoStartServers", "imageGen", "comfyUrl", "comfyStart"];
+  const WATCH = ["provider", "localUrl", "localModel", "chatterLocal", "autoStartServers"];
   function settingsChanged(patch) {
     if (!patch || !WATCH.some((k) => patch[k] !== undefined)) return;
     clearTimeout(changeTimer);
     changeTimer = setTimeout(() => { bringUp("settings changed").catch(() => {}); }, 1200);
-  }
-
-  /** ComfyUI is about to draw (true) or has finished (false). */
-  function setDrawing(on) {
-    drawing = !!on;
-    if (on) warmedModel = "";            // imagegen asks Ollama to let the model go
-    else setTimeout(() => { if (!drawing && localInUse(getStore())) warm("after drawing").catch(() => {}); }, 1500);
-  }
-
-  /** Let the text model go now, so ComfyUI has the GPU (when "free the GPU" is on). */
-  async function releaseModel() {
-    const s = getStore();
-    if (!s.freeTextModel) return;
-    const root = llmRoot();
-    const model = String(s.localModel || "").trim();
-    if (!root || !model || !(await isOllama(root))) return;
-    try { await post(root + "/api/generate", { model, keep_alive: 0 }, 8000); } catch {}
-    warmedModel = "";
   }
 
   /** On quit: let go of the GPU, and stop what Desk Pet started. */
@@ -625,9 +400,9 @@ module.exports = function services(ctx) {
   }
 
   return {
-    boot, ensureLocal, ensureComfy, warm, settingsChanged, setDrawing, releaseModel, shutdown,
+    boot, ensureLocal, warm, settingsChanged, shutdown,
     mayStartLocal: () => getStore().autoStartServers !== false && localMayBeUsed(getStore()),
     // for tests
-    _rootOf: rootOf, _batFlags: batFlags, _comfyPlan: comfyPlan, _portOf: portOf, _onThisPC: onThisPC,
+    _rootOf: rootOf, _portOf: portOf, _onThisPC: onThisPC,
   };
 };
