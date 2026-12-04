@@ -47,49 +47,7 @@ const DEFAULTS = {
   localKey: "",
   chatterLocal: false,      // idle chatter on the local model, work on Anthropic
   fallbackLocal: false,     // when the budget runs out, keep going locally
-  autoStartServers: true,   // start Ollama / LM Studio / ComfyUI with the pet, keep the model loaded
-
-  // drawing
-  imageGen: false,
-  comfyStart: "",           // ComfyUI's run_nvidia_gpu.bat (or main.py / .exe), found or picked
-  comfySearchedAt: 0,
-  comfyUrl: "http://127.0.0.1:8188",
-  comfyModel: "",
-  imgWidth: 1024,
-  imgHeight: 1024,
-  imgSteps: 30,
-  imgCfg: 4.5,
-  imgSampler: "dpmpp_2m_sde",
-  imgScheduler: "karras",
-  imgHires: false,          // second pass: 1.5× bigger and sharper, roughly twice as slow
-  imgArch: "sdxl",          // sdxl | flux
-  fluxUnet: "",
-  fluxT5: "",
-  fluxClipL: "",
-  fluxVae: "",
-  fluxGuidance: 3.5,
-  fluxDtype: "default",
-  // poses from one photo (posegen.js)
-  poseEngine: "",           // chosen on the first run, from what ComfyUI offers
-  poseSteps: 20,
-  poseDenoise: 0.6,         // img2img only: higher moves further from the photo
-  poseTolerance: 46,        // how much of the sheet background to erase
-  imgNegative: "blurry, low quality, watermark, text, extra limbs, deformed",
-  freeTextModel: true,
-
-  // short clips, via WAN 2.2 TI2V 5B
-  videoGen: false,
-  wanUnet: "",
-  wanClip: "",
-  wanVae: "",
-  vidWidth: 640,
-  vidHeight: 352,
-  vidLength: 49,
-  vidFps: 24,
-  vidSteps: 20,
-  vidCfg: 5,
-  vidShift: 8,
-  vidNegative: "blurry, low quality, distorted, watermark, text, static",
+  autoStartServers: true,   // start Ollama / LM Studio with the pet, keep the model loaded
 
   // workshop + updates
   projectPath: "",
@@ -140,6 +98,14 @@ const DEFAULTS = {
   mouthFlap: true,          // flip between the Talking and Resting photos while it speaks
   moodFx: true,             // hearts, sparkles and the like
 
+  // how it moves: roam (the whole screen), nearby (a little way either side of
+  // where you put it) or stay (in place; it still breathes, looks around and reacts)
+  movement: "roam",
+  homeX: null,              // where it stays, as a share of the screen width
+
+  // the look of the chat panel, speech bubble and menu
+  chatTheme: "paper",       // paper | night | pastel | ocean | mono
+
   // reminders and the focus timer (daily.js)
   focusMinutes: 25,
   breakMinutes: 5,
@@ -174,14 +140,9 @@ let convoOn = false;
 
 /* ------------------------------- store ------------------------------- */
 
-/* Drawing settings tuned for Juggernaut XL (its Civitai page recommends DPM++ 2M SDE,
-   30–40 steps, CFG 3–6, and starting with an empty negative prompt). Applied once to
-   settings saved before this change; fresh installs already start from DEFAULTS. */
-const DRAW_TUNING = 1;
-const TUNED_SDXL = {
-  imgSteps: 30, imgCfg: 4.5, imgSampler: "dpmpp_2m_sde", imgScheduler: "karras",
-  imgNegative: "", imgHires: true,
-};
+/* Settings of features that are gone: drawing, clips and poses from one photo (ComfyUI),
+   removed in 1.10. Dropped from saved settings so they do not linger. */
+const OBSOLETE = /^(imageGen|videoGen|comfy[A-Z]\w*|img[A-Z]\w*|flux[A-Z]\w*|wan[A-Z]\w*|vid[A-Z]\w*|pose(Engine|Steps|Denoise|Tolerance)|freeTextModel|drawTuning)$/;
 
 /* The brain upgrade: newer Claude models, and the old Warm/Brisk/Goofy choice
    turned into an editable personality. Applied once to older settings. */
@@ -246,11 +207,6 @@ function loadStore() {
     store = { ...DEFAULTS, ...raw };
     store.poses = { ...DEFAULTS.poses, ...(store.poses || {}) };
     store.usage = { ...DEFAULTS.usage, ...(store.usage || {}) };
-    if ((store.drawTuning || 0) < DRAW_TUNING) {
-      if (store.imgArch !== "flux") Object.assign(store, TUNED_SDXL); // FLUX shares steps/sampler keys
-      store.drawTuning = DRAW_TUNING;
-      saveStore();
-    }
     if ((store.brainTuning || 0) < BRAIN_TUNING) {
       store.taskModel = NEWER_MODEL[store.taskModel] || store.taskModel;
       store.chatterModel = NEWER_MODEL[store.chatterModel] || store.chatterModel;
@@ -262,19 +218,10 @@ function loadStore() {
       migrateVoice(raw);
       saveStore();
     }
-    // WAN 2.2 files once picked in the FLUX slots belong to the clip settings
-    if (!store.wanUnet && /wan/i.test(store.fluxUnet || "") && store.imgArch !== "flux") {
-      store.wanUnet = store.fluxUnet;
-      store.wanClip = [store.fluxT5, store.fluxClipL].find((f) => /umt5/i.test(f || "")) || store.wanClip;
-      store.wanVae = /wan/i.test(store.fluxVae || "") ? store.fluxVae : store.wanVae;
-      store.fluxUnet = "";
-      if (/umt5/i.test(store.fluxT5 || "")) store.fluxT5 = "";
-      if (/umt5/i.test(store.fluxClipL || "")) store.fluxClipL = "";
-      if (/wan/i.test(store.fluxVae || "")) store.fluxVae = "";
-      saveStore();
-    }
+    const gone = Object.keys(store).filter((k) => OBSOLETE.test(k));
+    if (gone.length) { gone.forEach((k) => delete store[k]); saveStore(); }
   } catch {
-    store = { ...DEFAULTS, drawTuning: DRAW_TUNING, brainTuning: BRAIN_TUNING, voiceTuning: VOICE_TUNING, personality: PERSONA_TEXT.warm };
+    store = { ...DEFAULTS, brainTuning: BRAIN_TUNING, voiceTuning: VOICE_TUNING, personality: PERSONA_TEXT.warm };
   }
   if (store.uiLang !== "en" && store.uiLang !== "id") {
     let loc = "";
@@ -1162,6 +1109,15 @@ function refreshTray() {
         },
       },
       {
+        label: tr("How it moves"),
+        submenu: [["roam", "Walk around the screen"], ["nearby", "Stay nearby"], ["stay", "Stay in place"]].map(([v, label]) => ({
+          label: tr(label),
+          type: "radio",
+          checked: (store.movement || "roam") === v,
+          click: () => patchStore({ movement: v }),
+        })),
+      },
+      {
         label: tr("Move to screen"),
         submenu: displays.map((d, i) => ({
           label: tr("Screen {n} ({w}×{h})", { n: i + 1, w: d.size.width, h: d.size.height }),
@@ -1466,30 +1422,12 @@ if (!app.requestSingleInstanceLock()) {
       });
     });
 
-    step("drawing module", () => require("./imagegen.js")({
-      app, ipcMain, dialog, fs, path,
-      getStore: () => store,
-      getPetWin: () => petWin,
-      ensureComfy: (why) => services?.ensureComfy(why),
-      setDrawing: (on) => services?.setDrawing(on),
-    }));
-
     step("memory module", () => { memory = require("./memory.js")({
       app, ipcMain, fs, path,
       getStore: () => store,
       ask: (payload) => respond(payload),
       broadcast,
     }); });
-
-    step("pose module", () => require("./posegen.js")({
-      ipcMain,
-      getStore: () => store,
-      getPetWin: () => petWin,
-      broadcast,
-      ensureComfy: (why) => services?.ensureComfy(why),
-      setDrawing: (on) => services?.setDrawing(on),
-      freeTextModel: () => services?.releaseModel(),
-    }));
 
     step("local servers module", () => { services = require("./services.js")({
       app, fs, path,
@@ -1507,7 +1445,7 @@ if (!app.requestSingleInstanceLock()) {
     });
     step("global shortcut", () => extras && extras.registerHotkey());
 
-    // Ollama, the model, ComfyUI: started and loaded in the background, so the pet shows at once
+    // Ollama or LM Studio and the model: started and loaded in the background, so the pet shows at once
     setTimeout(() => step("local servers", () => services?.boot().catch((e) => console.error("[services]", e))), 1500);
 
     if (!readKey()) setTimeout(() => step("settings window", () => openSettings()), 900);

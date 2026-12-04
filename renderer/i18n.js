@@ -484,7 +484,7 @@
     "Give it to your pet": "Berikan ke pet-mu",
     "Help make it better": "Bantu kembangkan",
     "Count how I use it, on this PC only": "Catat cara aku memakainya, hanya di PC ini",
-    "Counts only: the days and minutes it was out while you were at the PC, and how many chats, voice turns, pets, files and drawings. Never what you said, typed or sent. Nothing leaves this PC — copy the summary and send it yourself if you want to help.": "Hanya angka: hari dan menit dia muncul saat kamu di depan PC, serta jumlah obrolan, giliran bicara, elusan, file, dan gambar. Tidak pernah isi ucapan, ketikan, atau kiriman. Tidak ada yang keluar dari PC ini — salin ringkasannya dan kirim sendiri kalau mau membantu.",
+    "Counts only: the days and minutes it was out while you were at the PC, and how many chats, voice turns, pets and files. Never what you said, typed or sent. Nothing leaves this PC — copy the summary and send it yourself if you want to help.": "Hanya angka: hari dan menit dia muncul saat kamu di depan PC, serta jumlah obrolan, giliran bicara, elusan, dan file. Tidak pernah isi ucapan, ketikan, atau kiriman. Tidak ada yang keluar dari PC ini — salin ringkasannya dan kirim sendiri kalau mau membantu.",
     "Copy the summary": "Salin ringkasan",
     "Open the logs folder": "Buka folder log",
     "Delete the counts": "Hapus catatan angka",
@@ -594,7 +594,29 @@
     "Install a character pack": "Pasang paket karakter",
     "Save this character as a pack": "Simpan karakter ini jadi paket",
     "Character pack": "Paket karakter",
-    "The ComfyUI at {url} does not have the models picked under Its hands. Press “Load lists from ComfyUI” there and pick ones it has, or close the other ComfyUI that is using that address.": "ComfyUI di {url} tidak punya model yang dipilih di Tangannya. Tekan “Muat daftar dari ComfyUI” di sana lalu pilih yang ada, atau tutup ComfyUI lain yang memakai alamat itu."
+
+    // 1.10 — how it moves, chat looks
+    "Or fill every slot at once from a pose sheet — one picture with all the poses side by side on a plain background.": "Atau isi semua slot sekaligus dari pose sheet — satu gambar berisi semua pose berjajar di atas latar polos.",
+    "Start Ollama or LM Studio with Desk Pet, and keep the model loaded": "Jalankan Ollama atau LM Studio bersama Desk Pet, dan biarkan modelnya tetap dimuat",
+    "How it moves": "Cara bergerak",
+    "Walks around": "Jalan-jalan",
+    "Stays nearby": "Di sekitar sini",
+    "Stays in place": "Diam di tempat",
+    "In place it still breathes, looks around and reacts — it just does not walk. Drag it wherever you like and it stays there. Also in its right-click menu and the tray.": "Saat diam di tempat dia tetap bernapas, menoleh, dan bereaksi — hanya tidak berjalan. Seret ke mana pun kamu mau, dia akan tetap di situ. Bisa diatur juga dari menu klik kanan dan tray.",
+    "Chat look": "Nuansa chat",
+    "Paper": "Kertas",
+    "Night": "Malam",
+    "Pastel": "Pastel",
+    "Ocean": "Laut",
+    "Mono": "Mono",
+    "For the chat panel, its speech bubble and its menu. The palette button at the top of the chat switches it too.": "Untuk panel chat, balon bicara, dan menunya. Tombol palet di atas chat juga bisa menggantinya.",
+    "Stay right here": "Diam di sini",
+    "Walk around again": "Jalan-jalan lagi",
+    "Off I go!": "Aku jalan-jalan lagi!",
+    "I'll stay right here.": "Aku diam di sini ya.",
+    "Walk around the screen": "Jalan-jalan di layar",
+    "Stay nearby": "Di sekitar sini",
+    "Stay in place": "Diam di tempat"
   };
 
   let lang = "en";

@@ -62,24 +62,34 @@
       <label class="switch"><span>Show its feelings with hearts, sparkles and the like</span>
         <input id="moodFx" type="checkbox" /></label>
 
+      <label class="field"><span>How it moves</span>
+        <div class="segs" id="movement">
+          <button data-v="roam">Walks around</button>
+          <button data-v="nearby">Stays nearby</button>
+          <button data-v="stay">Stays in place</button>
+        </div>
+      </label>
+      <p class="note">In place it still breathes, looks around and reacts — it just does not walk. Drag it
+        wherever you like and it stays there. Also in its right-click menu and the tray.</p>
+
+      <label class="field"><span>Chat look</span>
+        <div class="looks" id="chatTheme">
+          <button data-v="paper"><span class="pv pv-paper"><i></i><i></i></span>Paper</button>
+          <button data-v="night"><span class="pv pv-night"><i></i><i></i></span>Night</button>
+          <button data-v="pastel"><span class="pv pv-pastel"><i></i><i></i></span>Pastel</button>
+          <button data-v="ocean"><span class="pv pv-ocean"><i></i><i></i></span>Ocean</button>
+          <button data-v="mono"><span class="pv pv-mono"><i></i><i></i></span>Mono</button>
+        </div>
+      </label>
+      <p class="note">For the chat panel, its speech bubble and its menu. The palette button at the top of the chat switches it too.</p>
+
       <div class="autopose">
-        <p class="note">Or start from one picture and let it fill every slot at once.</p>
+        <p class="note">Or fill every slot at once from a pose sheet — one picture with all the poses side by side
+          on a plain background.</p>
         <div class="row">
-          <button id="fromPhoto" class="primary">From one photo…</button>
           <button id="fromSheet" class="ghost">From a pose sheet…</button>
         </div>
         <p class="note" id="autoNote"></p>
-
-        <div id="engineBox" hidden>
-          <label class="field"><span>How to make them</span>
-            <select id="poseEngine" data-no-i18n></select></label>
-          <label class="field" id="denField"><span>How far to move from the photo — <b id="denVal">0.60</b></span>
-            <input id="poseDenoise" type="range" min="0.3" max="0.85" step="0.05" /></label>
-          <div class="row">
-            <button id="runPoses" class="primary">Make the poses</button>
-            <button id="cancelPoses" class="ghost">Cancel</button>
-          </div>
-        </div>
 
         <div id="review" hidden>
           <p class="note">Check each one and say which slot it belongs in. Nothing is
@@ -93,7 +103,6 @@
       </div>
 
       <div class="poses" id="poses" data-no-i18n></div>
-      <input id="posePhoto" type="file" accept="image/*" hidden />
       <input id="poseSheet" type="file" accept="image/*" hidden />
     </section>
 
@@ -417,98 +426,9 @@
     </section>
 
     <section>
-      <h2>Its hands</h2>
-      <label class="switch"><span>Let it draw pictures</span>
-        <input id="imageGen" type="checkbox" /></label>
-      <div id="drawBox">
-        <p class="note">Needs ComfyUI on this machine, with an SDXL checkpoint in
-          <b>models/checkpoints</b>. Desk Pet starts it for you, hidden, from the file below.</p>
-        <label class="field"><span>ComfyUI address</span>
-          <input id="comfyUrl" placeholder="http://127.0.0.1:8188" /></label>
-        <label class="field"><span>ComfyUI start file — run_nvidia_gpu.bat</span>
-          <div class="row"><input id="comfyStart" placeholder="D:\ComfyUI_windows_portable\run_nvidia_gpu.bat" data-no-i18n /><button id="pickComfy" class="ghost">Browse…</button></div></label>
-
-        <label class="field"><span>Kind of model</span>
-          <div class="segs" id="imgArch">
-            <button data-v="sdxl">SDXL / SD</button>
-            <button data-v="flux">FLUX / Krea 2</button>
-          </div>
-        </label>
-
-        <div class="row">
-          <label class="field"><span>&nbsp;</span></label>
-          <button id="loadCkpt" class="ghost">Load lists from ComfyUI</button>
-        </div>
-
-        <div id="sdxlBox">
-          <label class="field"><span>Checkpoint — from models\checkpoints</span>
-            <select id="comfyModel" data-no-i18n></select></label>
-          <label class="field"><span>Prompt strength (CFG) — <b id="cfgVal">4.5</b></span>
-            <input id="imgCfg" type="range" min="1" max="12" step="0.5" /></label>
-          <label class="switch"><span>Sharpen with a second pass (1.5× bigger, slower)</span>
-            <input id="imgHires" type="checkbox" /></label>
-        </div>
-
-        <div id="fluxBox">
-          <label class="field"><span>Diffusion model — from models\diffusion_models</span>
-            <select id="fluxUnet" data-no-i18n></select></label>
-          <label class="field"><span>T5 text encoder — from models\text_encoders</span>
-            <select id="fluxT5" data-no-i18n></select></label>
-          <label class="field"><span>CLIP-L text encoder — same folder</span>
-            <select id="fluxClipL" data-no-i18n></select></label>
-          <label class="field"><span>VAE — from models\vae, usually ae.safetensors</span>
-            <select id="fluxVae" data-no-i18n></select></label>
-          <label class="field"><span>Guidance — <b id="guidVal">3.5</b></span>
-            <input id="fluxGuidance" type="range" min="1" max="10" step="0.1" /></label>
-        </div>
-        <div class="row">
-          <label class="field"><span>Width</span><input id="imgWidth" type="number" step="64" /></label>
-          <label class="field"><span>Height</span><input id="imgHeight" type="number" step="64" /></label>
-        </div>
-        <label class="field"><span>Steps — <b id="stepsVal">25</b></span>
-          <input id="imgSteps" type="range" min="4" max="60" /></label>
-        <div class="row">
-          <label class="field"><span>Sampler</span><select id="imgSampler" data-no-i18n></select></label>
-          <label class="field"><span>Scheduler</span><select id="imgScheduler" data-no-i18n></select></label>
-        </div>
-        <label class="field" id="negField"><span>Keep out of the picture</span>
-          <input id="imgNegative" /></label>
-        <label class="switch"><span>Free the text model from the GPU before drawing</span>
-          <input id="freeTextModel" type="checkbox" /></label>
-        <button id="testDraw" class="ghost wide">Draw a test picture</button>
-        <p class="note" id="drawNote"></p>
-      </div>
-
-      <label class="switch"><span>Let it make short clips</span>
-        <input id="videoGen" type="checkbox" /></label>
-      <div id="videoBox">
-        <p class="note">Uses WAN 2.2 TI2V 5B. Far slower than a still — minutes, not seconds.
-          Ask in the chat, or type <b>/video</b> and what should happen.</p>
-        <label class="field"><span>Diffusion model — wan2.2_ti2v_5B</span>
-          <select id="wanUnet" data-no-i18n></select></label>
-        <label class="field"><span>Text encoder — umt5_xxl</span>
-          <select id="wanClip" data-no-i18n></select></label>
-        <label class="field"><span>VAE — wan2.2_vae</span>
-          <select id="wanVae" data-no-i18n></select></label>
-        <div class="row">
-          <label class="field"><span>Width</span><input id="vidWidth" type="number" step="16" /></label>
-          <label class="field"><span>Height</span><input id="vidHeight" type="number" step="16" /></label>
-        </div>
-        <div class="row">
-          <label class="field"><span>Frames</span><input id="vidLength" type="number" step="4" /></label>
-          <label class="field"><span>FPS</span><input id="vidFps" type="number" /></label>
-        </div>
-        <label class="field"><span>Steps — <b id="vidStepsVal">20</b></span>
-          <input id="vidSteps" type="range" min="4" max="40" /></label>
-        <button id="testVideo" class="ghost wide">Make a test clip</button>
-        <p class="note" id="videoNote"></p>
-      </div>
-    </section>
-
-    <section>
       <h2>Windows</h2>
       <label class="switch"><span>Start with Windows</span><input id="startup" type="checkbox" /></label>
-      <label class="switch"><span>Start Ollama and ComfyUI with Desk Pet, and keep the model loaded</span>
+      <label class="switch"><span>Start Ollama or LM Studio with Desk Pet, and keep the model loaded</span>
         <input id="autoStartServers" type="checkbox" /></label>
       <p class="note">So the first message is answered right away. What Desk Pet starts, it stops
         again when you quit it — and it lets go of the GPU, so games get it back.</p>
@@ -519,7 +439,7 @@
     <section>
       <h2>Help make it better</h2>
       <label class="switch"><span>Count how I use it, on this PC only</span><input id="statsOn" type="checkbox" /></label>
-      <p class="note">Counts only: the days and minutes it was out while you were at the PC, and how many chats, voice turns, pets, files and drawings. Never what you said, typed or sent. Nothing leaves this PC — copy the summary and send it yourself if you want to help.</p>
+      <p class="note">Counts only: the days and minutes it was out while you were at the PC, and how many chats, voice turns, pets and files. Never what you said, typed or sent. Nothing leaves this PC — copy the summary and send it yourself if you want to help.</p>
       <p class="note" id="statsNote" data-no-i18n></p>
       <div class="row">
         <button id="statsCopy" class="ghost">Copy the summary</button>

@@ -36,6 +36,8 @@ $("consoleLink").onclick = (e) => { e.preventDefault(); window.pet.openExternal(
 
 function fill() {
   segOn("uiLang", cfg.uiLang === "id" ? "id" : "en");
+  segOn("movement", cfg.movement || "roam");
+  segOn("chatTheme", cfg.chatTheme || "paper");
   $("name").value = cfg.name;
   $("size").value = cfg.size; $("sizeVal").textContent = cfg.size;
   $("floor").value = cfg.floorOffset; $("floorVal").textContent = cfg.floorOffset;
@@ -64,27 +66,6 @@ function fill() {
   showBrain();
 
   fillVoice();
-
-  $("imageGen").checked = !!cfg.imageGen;
-  $("comfyUrl").value = cfg.comfyUrl || "";
-  $("comfyStart").value = cfg.comfyStart || "";
-  $("videoGen").checked = !!cfg.videoGen;
-  $("vidWidth").value = cfg.vidWidth;
-  $("vidHeight").value = cfg.vidHeight;
-  $("vidLength").value = cfg.vidLength;
-  $("vidFps").value = cfg.vidFps;
-  $("vidSteps").value = cfg.vidSteps; $("vidStepsVal").textContent = cfg.vidSteps;
-  $("imgWidth").value = cfg.imgWidth;
-  $("imgHeight").value = cfg.imgHeight;
-  $("imgSteps").value = cfg.imgSteps; $("stepsVal").textContent = cfg.imgSteps;
-  $("imgNegative").value = cfg.imgNegative || "";
-  $("freeTextModel").checked = !!cfg.freeTextModel;
-  $("fluxGuidance").value = cfg.fluxGuidance; $("guidVal").textContent = cfg.fluxGuidance;
-  [...$("imgArch").children].forEach((b) => b.classList.toggle("on", b.dataset.v === cfg.imgArch));
-  fillSamplers();
-  showSavedModels();
-  fillDrawExtras();
-  showDraw();
 
   $("ownerName").value = cfg.ownerName || "";
   $("personality").value = cfg.personality || "";
@@ -679,207 +660,10 @@ $("testVoice").onclick = async () => {
 
 
 
-/* ------------------------------- drawing ------------------------------- */
-
-function showDraw() {
-  $("drawBox").style.display = cfg.imageGen ? "block" : "none";
-  const flux = cfg.imgArch === "flux";
-  $("sdxlBox").style.display = flux ? "none" : "block";
-  $("fluxBox").style.display = flux ? "block" : "none";
-  $("negField").style.display = flux ? "none" : "block"; // FLUX ignores negatives
-  $("videoBox").style.display = cfg.imageGen && cfg.videoGen ? "block" : "none";
-  $("videoGen").parentElement.style.display = cfg.imageGen ? "flex" : "none";
-}
-
-$("videoGen").addEventListener("change", async () => {
-  await patch({ videoGen: $("videoGen").checked });
-  showDraw();
-  if (cfg.videoGen && !$("wanUnet").options.length) loadCheckpoints();
-});
-["wanUnet", "wanClip", "wanVae"].forEach((id) =>
-  $(id).addEventListener("change", () => patch({ [id]: $(id).value })));
-["vidWidth", "vidHeight", "vidLength", "vidFps"].forEach((id) =>
-  $(id).addEventListener("change", () => patch({ [id]: Number($(id).value) || 0 })));
-bindRange("vidSteps", "vidStepsVal", (v) => patch({ vidSteps: v }));
-
-$("testVideo").onclick = async () => {
-  note("videoNote", "Making a clip. This can take several minutes — ComfyUI is started first if it is not running.");
-  $("testVideo").disabled = true;
-  const r = await window.pet.makeImage({
-    kind: "video",
-    prompt: "a ginger cat stretching on a wooden desk, warm lamp light, gentle camera push in",
-  });
-  $("testVideo").disabled = false;
-  if (!r.error) return note("videoNote", tr("Worked — {n}s for that clip.", { n: r.seconds }), "ok");
-  const why = r.error === "wan-nomodel" ? tr("Pick the WAN model, encoder and VAE first.") : tr(DRAW_PROBLEMS[r.error] || r.error);
-  note("videoNote", tr("That did not work: {why}", { why: why + (r.detail ? ` (${r.detail})` : "") }), "bad");
-};
-
-$("imageGen").addEventListener("change", async () => {
-  await patch({ imageGen: $("imageGen").checked });
-  showDraw();
-  if (cfg.imageGen && !cfg.comfyModel) loadCheckpoints();
-});
-$("comfyUrl").addEventListener("change", () => patch({ comfyUrl: $("comfyUrl").value.trim() }));
-$("comfyStart").addEventListener("change", () => patch({ comfyStart: $("comfyStart").value.trim().replace(/^"|"$/g, "") }));
-$("pickComfy").onclick = async () => {
-  const f = await window.pet.pickPath({ filters: [{ name: "ComfyUI", extensions: ["bat", "cmd", "py", "exe"] }] });
-  if (f) { $("comfyStart").value = f; patch({ comfyStart: f }); }
-};
-$("imgWidth").addEventListener("change", () => patch({ imgWidth: Number($("imgWidth").value) || 1024 }));
-$("imgHeight").addEventListener("change", () => patch({ imgHeight: Number($("imgHeight").value) || 1024 }));
-$("imgNegative").addEventListener("change", () => patch({ imgNegative: $("imgNegative").value }));
-$("freeTextModel").addEventListener("change", () => patch({ freeTextModel: $("freeTextModel").checked }));
-$("comfyModel").addEventListener("change", () => patch({ comfyModel: $("comfyModel").value }));
-bindRange("imgSteps", "stepsVal", (v) => patch({ imgSteps: v }));
-
-const SAMPLERS = ["euler", "euler_ancestral", "dpmpp_2m", "dpmpp_2m_sde", "dpmpp_3m_sde",
-  "heun", "ddim", "uni_pc", "lcm", "res_multistep"];
-const SCHEDULERS = ["simple", "normal", "karras", "beta", "sgm_uniform", "exponential", "ddim_uniform"];
-
-function fillSelect(id, list, chosen) {
-  const sel = $(id);
-  sel.replaceChildren();
-  list.forEach((m) => {
-    const o = document.createElement("option");
-    o.value = m; o.textContent = m;
-    if (m === chosen) o.selected = true;
-    sel.append(o);
-  });
-  return sel;
-}
-
-function fillSamplers() {
-  fillSelect("imgSampler", SAMPLERS, cfg.imgSampler);
-  fillSelect("imgScheduler", SCHEDULERS, cfg.imgScheduler);
-}
-
-/** Show the models already chosen before the lists are loaded, so an empty
-    dropdown never looks like "nothing chosen" and never wipes a saved choice. */
-function showSavedModels() {
-  const saved = {
-    comfyModel: cfg.comfyModel, fluxUnet: cfg.fluxUnet, fluxT5: cfg.fluxT5,
-    fluxClipL: cfg.fluxClipL, fluxVae: cfg.fluxVae,
-    wanUnet: cfg.wanUnet, wanClip: cfg.wanClip, wanVae: cfg.wanVae,
-  };
-  for (const [id, value] of Object.entries(saved)) {
-    const sel = $(id);
-    if (!sel || sel.options.length || !value) continue; // a loaded list is already showing
-    fillSelect(id, [value], value);
-  }
-}
-
-/** CFG and the second pass only apply to SDXL; FLUX keeps cfg 1 in its own workflow. */
-function fillDrawExtras() {
-  const v = cfg.imgCfg ?? 4.5;
-  $("imgCfg").value = v; $("cfgVal").textContent = v;
-  $("imgHires").checked = !!cfg.imgHires;
-}
-bindRange("imgCfg", "cfgVal", (v) => patch({ imgCfg: v }));
-$("imgHires").addEventListener("change", () => patch({ imgHires: $("imgHires").checked }));
-
-/** Everything ComfyUI has on disk, in one round trip. */
-async function loadCheckpoints() {
-  await patch({ comfyUrl: $("comfyUrl").value.trim() });
-  note("drawNote", "Looking…");
-  const r = await window.pet.imageModels();
-  if (r.error) {
-    note("drawNote",
-      r.error === "comfy-down" ? "ComfyUI is not answering. Start it first."
-                               : "Could not read the model lists.", "bad");
-    return false;
-  }
-
-  fillSelect("comfyModel", r.checkpoints || [], cfg.comfyModel);
-  fillSelect("fluxUnet", r.unets || [], cfg.fluxUnet);
-  fillSelect("fluxT5", r.clips || [], cfg.fluxT5);
-  fillSelect("fluxClipL", r.clips || [], cfg.fluxClipL);
-  fillSelect("fluxVae", r.vaes || [], cfg.fluxVae);
-  fillSelect("wanUnet", r.unets || [], cfg.wanUnet);
-  fillSelect("wanClip", r.clips || [], cfg.wanClip);
-  fillSelect("wanVae", r.vaes || [], cfg.wanVae);
-
-  // sensible first guesses so the lists are not left empty
-  const guess = {};
-  if (!cfg.comfyModel && r.checkpoints?.length) guess.comfyModel = r.checkpoints[0];
-  // (WAN 2.2 files are for clips, never a FLUX guess)
-  const notWan = (f) => !/wan|umt5/i.test(f);
-  if (!cfg.fluxUnet && r.unets?.length) guess.fluxUnet = r.unets.find(notWan) || "";
-  if (!cfg.fluxT5 && r.clips?.length) guess.fluxT5 = r.clips.find((c) => /t5/i.test(c) && notWan(c)) || r.clips.find(notWan) || "";
-  if (!cfg.fluxClipL && r.clips?.length) guess.fluxClipL = r.clips.find((c) => /clip_l/i.test(c)) || r.clips.find(notWan) || "";
-  if (!cfg.fluxVae && r.vaes?.length) guess.fluxVae = r.vaes.find((v) => /^ae|flux/i.test(v)) || r.vaes.find(notWan) || "";
-  if (!cfg.wanUnet && r.unets?.length) guess.wanUnet = r.unets.find((u) => /wan/i.test(u)) || "";
-  if (!cfg.wanClip && r.clips?.length) guess.wanClip = r.clips.find((c) => /umt5/i.test(c)) || "";
-  if (!cfg.wanVae && r.vaes?.length) guess.wanVae = r.vaes.find((v) => /wan/i.test(v)) || "";
-  for (const k of Object.keys(guess)) if (!guess[k]) delete guess[k];
-  if (Object.keys(guess).length) {
-    await patch(guess);
-    Object.entries(guess).forEach(([k, v]) => { if ($(k)) $(k).value = v; });
-  }
-
-  const counts = [];
-  if (r.checkpoints?.length) counts.push(tr("{n} checkpoint(s)", { n: r.checkpoints.length }));
-  if (r.unets?.length) counts.push(tr("{n} diffusion model(s)", { n: r.unets.length }));
-  if (r.clips?.length) counts.push(tr("{n} text encoder(s)", { n: r.clips.length }));
-  if (r.vaes?.length) counts.push(tr("{n} VAE(s)", { n: r.vaes.length }));
-  note("drawNote", counts.length ? tr("Found {list}.", { list: counts.join(", ") }) : "ComfyUI has no models installed yet.",
-    counts.length ? "ok" : "bad");
-  return true;
-}
-$("loadCkpt").onclick = loadCheckpoints;
-
-$("imgArch").addEventListener("click", async (e) => {
-  const b = e.target.closest("button"); if (!b) return;
-  [...$("imgArch").children].forEach((x) => x.classList.toggle("on", x === b));
-  // FLUX wants cfg 1 and its own defaults; SDXL follows what Juggernaut XL recommends
-  const preset = b.dataset.v === "flux"
-    ? { imgArch: "flux", imgSampler: "euler", imgScheduler: "simple", imgSteps: 20 }
-    : { imgArch: "sdxl", imgSampler: "dpmpp_2m_sde", imgScheduler: "karras", imgSteps: 30, imgCfg: 4.5 };
-  await patch(preset);
-  $("imgSteps").value = cfg.imgSteps; $("stepsVal").textContent = cfg.imgSteps;
-  fillSamplers();
-  showSavedModels();
-  fillDrawExtras();
-  showDraw();
-});
-
-["fluxUnet", "fluxT5", "fluxClipL", "fluxVae", "imgSampler", "imgScheduler"].forEach((id) => {
-  $(id).addEventListener("change", () => patch({ [id]: $(id).value }));
-});
-bindRange("fluxGuidance", "guidVal", (v) => patch({ fluxGuidance: v }));
-
-const DRAW_PROBLEMS = {
-  "comfy-unset": "Fill in the ComfyUI address first.",
-  "comfy-nomodel": "No model is chosen. Press “Load lists from ComfyUI” and pick one.",
-  "comfy-down": "ComfyUI is not answering. Start it first.",
-  "comfy-reject": "ComfyUI refused the job. Its window says why.",
-  "comfy-failed": "The drawing failed. Check the ComfyUI window.",
-  "comfy-slow": "ComfyUI took longer than 5 minutes and was given up on.",
-};
-
-$("testDraw").onclick = async () => {
-  await patch({ comfyUrl: $("comfyUrl").value.trim() });
-
-  // lists never loaded this time → load them first, so there is a model to draw with
-  const pickerId = cfg.imgArch === "flux" ? "fluxUnet" : "comfyModel";
-  if (!$(pickerId).value && !(await loadCheckpoints())) return; // loadCheckpoints said what went wrong
-
-  // only save a real choice; an empty dropdown must not erase the saved model
-  if ($("comfyModel").value) await patch({ comfyModel: $("comfyModel").value });
-
-  note("drawNote", "Drawing a test picture — watch the pet, this takes a moment…");
-  const r = await window.pet.makeImage({ prompt: "a friendly dog sitting on a wooden desk, warm lamp light, photograph" });
-  if (!r.error) return note("drawNote", tr("Worked — {n}s per picture on your card.", { n: r.seconds }), "ok");
-  const why = tr(DRAW_PROBLEMS[r.error] || r.error);
-  note("drawNote", tr("That did not work: {why}", { why: why + (r.detail ? ` (${r.detail})` : "") }), "bad");
-};
-
-/* ------------------------- poses from one picture ------------------------- */
-/* One picture in, every slot filled. Either a photo that ComfyUI reworks
-   into each pose, or a ready-made sheet that only needs cutting up.     */
+/* --------------------------- poses from a sheet --------------------------- */
+/* A ready-made sheet with every pose on it, cut up and checked before use. */
 
 let candidates = [];      // [{ dataUrl, slot, bad }]
-let sourcePhoto = null;
 
 const readFile = (file) =>
   new Promise((res, rej) => {
@@ -890,7 +674,6 @@ const readFile = (file) =>
   });
 
 function showPanel(which) {
-  $("engineBox").hidden = which !== "engine";
   $("review").hidden = which !== "review";
 }
 
@@ -915,98 +698,6 @@ $("poseSheet").onchange = async () => {
   } catch (e) {
     note("autoNote", e.message || "That sheet would not open.", "bad");
   }
-};
-
-/* ----------------------------- from a photo ----------------------------- */
-
-$("fromPhoto").onclick = () => $("posePhoto").click();
-$("posePhoto").onchange = async () => {
-  const f = $("posePhoto").files[0];
-  $("posePhoto").value = "";
-  if (!f) return;
-  showPanel(null);
-  try {
-    sourcePhoto = await readFile(f);
-  } catch (e) {
-    return note("autoNote", e.message, "bad");
-  }
-  note("autoNote", "Asking ComfyUI what it is able to do — it is started first if it is not running…");
-
-  const r = await window.pet.poseEngines();
-  if (r.error) {
-    return note("autoNote", r.error === "comfy-unset"
-      ? "Set the ComfyUI address under Its hands first."
-      : "ComfyUI is not answering. Check the ComfyUI start file under Its hands, then try again.", "bad");
-  }
-  const sel = $("poseEngine");
-  sel.replaceChildren();
-  let usable = 0;
-  (r.engines || []).forEach((e) => {
-    const why = [];
-    if (e.missingNodes.length) why.push(tr("needs a newer ComfyUI"));
-    if (e.missingModels.length) why.push(tr("missing {what}", { what: e.missingModels.join(", ") }));
-    const o = document.createElement("option");
-    o.value = e.id;
-    o.textContent = why.length ? `${tr(e.label)} — ${why.join("; ")}` : tr(e.label);
-    o.disabled = why.length > 0;
-    if (!why.length && ++usable === 1) o.selected = true;
-    sel.append(o);
-  });
-  if (!usable) {
-    const elsewhere = (r.engines || []).some((e) => e.missingModels.some((m) => /not in the ComfyUI/.test(m)));
-    return note("autoNote", elsewhere
-      ? tr("The ComfyUI at {url} does not have the models picked under Its hands. Press “Load lists from ComfyUI” there and pick ones it has, or close the other ComfyUI that is using that address.", { url: r.server || cfg.comfyUrl })
-      : "Neither way is ready yet. The quick one only needs an SDXL checkpoint picked under Its hands.", "bad");
-  }
-  syncEngineFields();
-  note("autoNote", "");
-  showPanel("engine");
-};
-
-function syncEngineFields() {
-  $("denField").style.display = $("poseEngine").value === "img2img" ? "block" : "none";
-  $("poseDenoise").value = cfg.poseDenoise ?? 0.6;
-  $("denVal").textContent = Number(cfg.poseDenoise ?? 0.6).toFixed(2);
-}
-$("poseEngine").addEventListener("change", syncEngineFields);
-bindRange("poseDenoise", "denVal", (v) => patch({ poseDenoise: v }), (v) => Number(v).toFixed(2));
-
-$("cancelPoses").onclick = () => { showPanel(null); note("autoNote", ""); };
-
-window.pet.onPoseProgress((p) => {
-  if (p.done >= p.total) return note("autoNote", "Cutting the backgrounds out…");
-  note("autoNote", tr("Making the {pose} pose — {n} of {total}…", { pose: tr(p.label || "").toLowerCase(), n: p.done + 1, total: p.total }));
-});
-
-$("runPoses").onclick = async () => {
-  const engine = $("poseEngine").value;
-  $("runPoses").disabled = true;
-  await patch({ poseEngine: engine, poseDenoise: Number($("poseDenoise").value) });
-  note("autoNote", "Starting…");
-
-  const r = await window.pet.posesMake({ photo: sourcePhoto, engine });
-  $("runPoses").disabled = false;
-
-  if (r.error) {
-    return note("autoNote", r.error === "engine-unready"
-      ? tr("That way is missing {what}.", { what: r.detail })
-      : tr("It did not run: {why}", { why: r.detail || r.error }), "bad");
-  }
-
-  candidates = [];
-  for (const res of r.results) {
-    if (res.failed) { candidates.push({ slot: res.slot, bad: res.failed }); continue; }
-    // the poses are made on white, so the usual cutout applies
-    let out = `data:${res.mime};base64,${res.image}`;
-    try {
-      const img = await window.cutout.loadImage(out);
-      out = window.cutout.cutout(img, Number($("tol").value) || 46);
-    } catch (e) { /* keep the uncut version rather than losing it */ }
-    candidates.push({ dataUrl: out, slot: res.slot });
-  }
-  const good = candidates.filter((c) => c.dataUrl).length;
-  note("autoNote", tr("{good} of {total} came out.", { good, total: r.results.length }), good ? "ok" : "bad");
-  drawReview();
 };
 
 /* ------------------------------- review ------------------------------- */
@@ -1220,3 +911,9 @@ $("packExport").onclick = async () => {
   if (r.error) return note("packNote", r.error === "no-idle" ? "Give it a resting pose first — a pack needs at least that one." : packProblem(r), "bad");
   note("packNote", tr("Saved to {file}. Send that file to share your character.", { file: r.file }), "ok");
 };
+
+
+/* ------------------------- how it moves, chat look ------------------------- */
+
+onSeg("movement", (v) => patch({ movement: v }));
+onSeg("chatTheme", (v) => patch({ chatTheme: v }));

@@ -23,7 +23,7 @@ const crypto = require("crypto");
 const EVENTS = ["opens", "minutes", "chats", "voice", "convos", "pets", "files", "draws", "clips", "errors",
   "reminders", "focus", "focusMinutes", "packs"];
 /* What a window may count; the rest are counted in the main process. */
-const FROM_WINDOWS = new Set(["convos", "pets", "files", "draws", "clips"]);
+const FROM_WINDOWS = new Set(["convos", "pets", "files"]);              // draws and clips went with drawing in 1.10
 const USES = ["chats", "voice", "convos", "pets", "files", "draws", "clips", "reminders", "focus"];
 const KEEP_DAYS = 400;
 const MAX_LOG = 1_000_000;

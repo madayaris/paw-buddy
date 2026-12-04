@@ -95,6 +95,7 @@ let fileHover = false;
   wireVoice();
   syncListening();
   a.x = Math.round(window.innerWidth * 0.62);
+  if (moveMode() !== "roam" && Number.isFinite(cfg.homeX)) a.x = Math.min(window.innerWidth - cfg.size - 4, Math.max(4, homePx()));
   a.y = floorTop();
   requestAnimationFrame(loop);
   setInterval(housekeeping, 20000);
@@ -125,6 +126,7 @@ function applyConfig() {
   $("veilName").textContent = cfg.name;
   petEl.style.width = cfg.size + "px";
   petEl.style.height = cfg.size + "px";
+  document.body.dataset.chatTheme = THEMES.includes(cfg.chatTheme) ? cfg.chatTheme : "paper";
   setPose(mode);
   renderQuick();
   Voice.configure(voiceCfg());
@@ -133,7 +135,40 @@ function applyConfig() {
 /** What the voice engine needs to know: the settings, plus whether a voice chat is on. */
 const voiceCfg = () => ({ ...cfg, convo });
 
-window.pet.onState((s) => { cfg = { ...cfg, ...s }; applyConfig(); syncListening(); });
+window.pet.onState((s) => {
+  const was = moveMode();
+  cfg = { ...cfg, ...s };
+  // told to stay (from Settings or the tray): this spot is home
+  if (moveMode() !== "roam" && was !== moveMode()) setHome();
+  applyConfig();
+  syncListening();
+});
+
+/* ------------------------------ how it moves ------------------------------ */
+
+const THEMES = ["paper", "night", "pastel", "ocean", "mono"];
+const NEARBY = 170;                               // px either side of home, for "nearby"
+const moveMode = () => (cfg && ["roam", "nearby", "stay"].includes(cfg.movement) ? cfg.movement : "roam");
+const homePx = () => Math.round((Number.isFinite(cfg.homeX) ? cfg.homeX : 0.62) * window.innerWidth);
+
+/** Remember where it is now as the place to stay. */
+function setHome() {
+  const homeX = Math.max(0, Math.min(1, a.x / Math.max(1, window.innerWidth)));
+  cfg.homeX = homeX;
+  window.pet.setState({ homeX });
+}
+
+function toggleStay() {
+  if (moveMode() === "stay") {
+    window.pet.setState({ movement: "roam" });
+    say("Off I go!", 2500);
+  } else {
+    cfg.movement = "stay";
+    setHome();
+    window.pet.setState({ movement: "stay" });
+    say("I'll stay right here.", 2500);
+  }
+}
 window.pet.onResized(() => { a.x = Math.min(a.x, window.innerWidth - cfg.size - 8); });
 
 /* ------------------------------- poses ------------------------------- */
@@ -249,7 +284,7 @@ function loop(now) {
     mode = "excited";
     const target = Math.min(maxX, Math.max(4, cursor.x - cfg.size / 2));
     const d = target - a.x;
-    if (Math.abs(d) > 3) { a.x += Math.sign(d) * Math.min(Math.abs(d), 340 * dt); a.dir = Math.sign(d); }
+    if (moveMode() !== "stay" && Math.abs(d) > 3) { a.x += Math.sign(d) * Math.min(Math.abs(d), 340 * dt); a.dir = Math.sign(d); }
     a.bob = Math.abs(Math.sin(a.t * 13)) * 15;
     a.y = ft - a.bob;
     rot = Math.sin(a.t * 13) * 4;
@@ -276,9 +311,29 @@ function loop(now) {
     mode = "talk";
     a.bob = Math.abs(Math.sin(a.t * 5)) * 2;
     a.y = ft - a.bob;
-  } else {
+  } else if (moveMode() === "stay") {
+    // stays put: breathes, and now and then looks the other way
+    mode = "idle";
+    a.vx = 0;
     if (a.t > a.until) {
-      if (Math.random() < 0.45) { mode = "idle"; a.vx = 0; a.until = a.t + 1.8 + Math.random() * 4; }
+      if (Math.random() < 0.4) a.dir = -a.dir;
+      a.until = a.t + 5 + Math.random() * 8;
+    }
+    a.bob = 0;
+    a.y = ft;
+    scaleY = 1 + Math.sin(a.t * 1.9) * 0.018;
+  } else {
+    // roam the screen, or keep to a stretch either side of home
+    const near = moveMode() === "nearby";
+    const lo = near ? Math.max(4, Math.min(maxX, homePx() - NEARBY)) : 4;
+    const hi = near ? Math.max(lo, Math.min(maxX, homePx() + NEARBY)) : maxX;
+    if (a.t > a.until) {
+      if (a.x < lo - 2 || a.x > hi + 2) {          // wandered off (or was carried off): head back
+        mode = "walk";
+        a.dir = a.x < lo ? 1 : -1;
+        a.vx = a.dir * 55;
+        a.until = a.t + 2.5;
+      } else if (Math.random() < 0.45) { mode = "idle"; a.vx = 0; a.until = a.t + 1.8 + Math.random() * 4; }
       else {
         mode = "walk";
         a.dir = Math.random() < 0.5 ? -1 : 1;
@@ -287,9 +342,10 @@ function loop(now) {
       }
     }
     if (mode === "walk") {
+      const inside = a.x >= lo && a.x <= hi;
       a.x += a.vx * dt;
-      if (a.x < 4) { a.x = 4; a.vx = Math.abs(a.vx); a.dir = 1; }
-      if (a.x > maxX) { a.x = maxX; a.vx = -Math.abs(a.vx); a.dir = -1; }
+      if (inside && a.x < lo) { a.x = lo; a.vx = Math.abs(a.vx); a.dir = 1; }
+      if (inside && a.x > hi) { a.x = hi; a.vx = -Math.abs(a.vx); a.dir = -1; }
       walkFrame = Math.floor(a.t * 6);
       a.bob = Math.abs(Math.sin(a.t * 8.5)) * 7;
       rot = Math.sin(a.t * 8.5) * 2;
@@ -538,6 +594,7 @@ window.addEventListener("pointerup", () => {
   if (quick) { togglePanel(); }
   else if (a.y < floorTop() - 4) { mode = "fall"; a.vy = 0; }
   else { a.y = floorTop(); mode = "idle"; a.until = a.t + 1; }
+  if (!quick && moveMode() !== "roam") setHome();      // put somewhere new: that is home now
 });
 
 petEl.addEventListener("contextmenu", (e) => {
@@ -550,6 +607,7 @@ petEl.addEventListener("dblclick", () => { hush(); if (!panelOpen) togglePanel()
 function openMenu(x, y) {
   $("menuConvo").textContent = tr(convo ? "End voice chat" : "Voice chat — just talk");
   $("menuFocus").textContent = focusLabel();
+  $("menuStay").textContent = tr(moveMode() === "stay" ? "Walk around again" : "Stay right here");
   menuEl.classList.add("on");
   const r = menuEl.getBoundingClientRect();
   menuEl.style.transform =
@@ -564,6 +622,7 @@ menuEl.addEventListener("click", (e) => {
   if (act === "chat") togglePanel(true);
   else if (act === "file") window.pet.pickFiles();
   else if (act === "focus") toggleFocus();
+  else if (act === "stay") toggleStay();
   else if (act === "reminders") showReminders();
   else if (act === "listen") togglePtt();
   else if (act === "convo") toggleConvo();
@@ -682,6 +741,30 @@ function togglePanel(force) {
 }
 
 $("panelClose").onclick = () => togglePanel(false);
+
+/* The chat's look, from the palette button: five looks, saved at once. */
+$("themeBtn").onclick = (e) => {
+  e.stopPropagation();
+  const pop = $("themePop");
+  const open = !pop.classList.contains("on");
+  pop.classList.toggle("on", open);
+  $("themeBtn").classList.toggle("on", open);
+  [...pop.children].forEach((b) => b.classList.toggle("on", b.dataset.theme === document.body.dataset.chatTheme));
+};
+$("themePop").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-theme]");
+  if (!b) return;
+  cfg.chatTheme = b.dataset.theme;
+  document.body.dataset.chatTheme = b.dataset.theme;
+  [...$("themePop").children].forEach((x) => x.classList.toggle("on", x === b));
+  window.pet.setState({ chatTheme: b.dataset.theme });
+});
+window.addEventListener("pointerdown", (e) => {
+  if (!$("themePop").contains(e.target) && e.target !== $("themeBtn")) {
+    $("themePop").classList.remove("on");
+    $("themeBtn").classList.remove("on");
+  }
+});
 $("attach").onclick = () => window.pet.pickFiles();
 
 function placePanel() {
@@ -793,21 +876,12 @@ function systemPrompt(ctx = {}, opts = {}) {
           `or headings. Chit-chat stays short. If they asked for something long, like a document or code, write it ` +
           `as usual — the voice reads the start and the rest stays in the panel.`
         : "",
-    cfg.imageGen
-      ? `You can draw pictures. When a picture is genuinely what they asked for, end your reply with ` +
-        `<draw>a detailed English description of the image</draw> — subject, style, lighting and composition. ` +
-        `Write it in English even when the conversation is not, because the image model only reads English. ` +
-        `Never invent an image URL or markdown image link; the <draw> tag is the only way you can make a picture.`
-      : `You cannot make images. If asked for one, say so plainly and never invent an image URL or markdown image link.`,
-    cfg.imageGen && cfg.videoGen
-      ? `You can also make a short silent clip, a few seconds long. For that, end your reply with ` +
-        `<clip>an English description of the motion and the camera move</clip> instead of <draw>. ` +
-        `Clips take minutes rather than seconds, so only offer one when movement is the point.`
-      : "",
+    `You cannot make pictures or videos. If asked for one, say so plainly, offer to describe it or help in words, ` +
+      `and never invent an image URL or markdown image link.`,
   ].filter(Boolean).join("\n\n");
 }
 
-/** What of a reply is shown while it streams: no <mood> or <draw> tag, not even half of one. */
+/** What of a reply is shown while it streams: no private tag, not even half of one. */
 const visibleReply = (t) => Express.stripTags(t, true);
 
 const previewOf = (t, n = 160) => (t.length > n ? t.slice(0, n).replace(/\s\S*$/, "") + "…" : t);
@@ -820,18 +894,6 @@ function textOf(m) {
 
 async function send(override, spoken = false) {
   const typed = (override ?? inputEl.value).trim();
-  const slash = typed.match(/^\/(?:draw|gambar)\s+([\s\S]+)/i);
-  if (slash) {
-    inputEl.value = "";
-    drawMessage("user", typed);
-    return draw(slash[1].trim());
-  }
-  const clipCmd = typed.match(/^\/(?:video|clip|klip)\s+([\s\S]+)/i);
-  if (clipCmd) {
-    inputEl.value = "";
-    drawMessage("user", typed);
-    return draw(clipCmd[1].trim(), "video");
-  }
   // reminders and focus sessions it can set up by itself — works offline and on any model
   if (!attachments.length && await handleDaily(typed, spoken)) return;
 
@@ -953,8 +1015,6 @@ async function send(override, spoken = false) {
     return askQueued();
   }
 
-  const wants = res.text.match(/<draw>([\s\S]*?)<\/draw>/i);
-  const wantsClip = res.text.match(/<clip>([\s\S]*?)<\/clip>/i);
   const reply = Express.stripTags(res.text) || tr("Here you go.");
   const sources = Array.isArray(res.sources) ? res.sources : [];
   if (!mood) { mood = Express.parseMood(res.text) || Express.guessMood(reply); if (mood) emote(mood); }
@@ -964,8 +1024,6 @@ async function send(override, spoken = false) {
   persistHistory();
   queueLearn(text || "(shared a file)", reply);
   refreshTokens();
-  if (wants) draw(wants[1].trim());
-  else if (wantsClip) draw(wantsClip[1].trim(), "video");
   actOnTags(res.text);
 
   const streamedBubble = !panelOpen && !!live;
@@ -1654,118 +1712,3 @@ setInterval(async () => {
   const r = await window.pet.checkUpdate();
   if (r.newer) say(tr("Version {v} is out.", { v: r.latest }), 10000, () => window.pet.openExternal(r.page));
 }, 6 * 60 * 60 * 1000);
-
-
-/* ------------------------------- drawing ------------------------------- */
-
-let drawing = false;
-
-async function draw(prompt, kind = "image") {
-  if (drawing) return say("Still working on the last one.", 3000);
-  if (!cfg.imageGen) return say("Drawing is switched off in Settings.", 4500);
-  const clip = kind === "video";
-  if (clip && !cfg.videoGen) return say("Clips are switched off in Settings.", 4500);
-
-  drawing = true;
-  busy = true;
-  updateSend();
-  togglePanel(true);
-  say(clip ? "Filming…" : "Drawing…", clip ? 1800000 : 60000);
-
-  const waiting = el("div", "msg assistant");
-  const line = el("div", "body waiting",
-    tr(clip ? "filming — a clip takes minutes on the GPU…" : "drawing — this takes a moment on the GPU…"));
-  waiting.append(line);
-  listEl.append(waiting);
-  listEl.scrollTop = listEl.scrollHeight;
-
-  const tick = window.pet.onImageProgress((p) => {
-    line.textContent = tr(clip ? "filming — {n}s in…" : "drawing — {n}s in…", { n: p.seconds });
-  });
-
-  window.pet.track?.(clip ? "clips" : "draws");
-  const r = await window.pet.makeImage({ prompt, kind });
-  tick();
-  waiting.remove();
-  drawing = false;
-  busy = false;
-  updateSend();
-  hush();
-
-  if (r.error) {
-    const msg = drawProblem(r);
-    drawMessage("assistant", msg);
-    return say(msg.slice(0, 90), 7000);
-  }
-  showImage(r);
-  say(tr("Done in {n}s.", { n: r.seconds }), 5000, () => togglePanel(true));
-  emote("proud");
-  if (cfg.readAloud === "replies" || convo) speakThen("There you go.", "proud");
-}
-
-function showImage(r) {
-  if (String(r.mime).startsWith("video/")) return showClip(r);
-  const wrap = el("div", "msg assistant");
-  const body = el("div", "body");
-  const img = document.createElement("img");
-  img.className = "made";
-  img.src = `data:${r.mime};base64,${r.image}`;
-  img.title = tr("Click to save");
-  img.onclick = async () => {
-    const out = await window.pet.saveImage({
-      data: r.image,
-      name: r.prompt.slice(0, 40).replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-") || "deskpet",
-    });
-    if (out.ok) say("Saved.", 2500);
-  };
-  const cap = el("div", "caption", r.prompt);
-  body.append(img, cap);
-  wrap.append(body);
-  listEl.append(wrap);
-  listEl.scrollTop = listEl.scrollHeight;
-}
-
-/** A clip plays in the panel. It goes in as a blob: the page only lets media come from blobs. */
-function showClip(r) {
-  const data = r.data || r.image;
-  const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
-  const url = URL.createObjectURL(new Blob([bytes], { type: r.mime }));
-  const wrap = el("div", "msg assistant");
-  const body = el("div", "body");
-  const vid = document.createElement("video");
-  vid.className = "made";
-  vid.src = url;
-  vid.controls = true;
-  vid.loop = true;
-  vid.muted = true;
-  vid.autoplay = true;
-  const btn = el("button", "savebtn", tr("Save the clip"));
-  btn.onclick = async () => {
-    const out = await window.pet.saveImage({
-      data, mime: r.mime,
-      name: r.prompt.slice(0, 40).replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-") || "deskpet",
-    });
-    if (out.ok) say("Saved.", 2500);
-  };
-  body.append(vid, btn, el("div", "caption", r.prompt));
-  wrap.append(body);
-  listEl.append(wrap);
-  listEl.scrollTop = listEl.scrollHeight;
-}
-
-function drawProblem(r) {
-  switch (r.error) {
-    case "wan-nomodel": return tr("Pick the WAN model, encoder and VAE in Settings before asking for a clip.");
-    case "video-off": return tr("Clips are switched off in Settings.");
-    case "comfy-unset": return tr("Set the ComfyUI address in Settings first.");
-    case "comfy-nomodel": return tr("Pick a checkpoint in Settings — I do not know what to draw with.");
-    case "comfy-down": return tr("ComfyUI is not answering. Start it, then try again.");
-    case "comfy-reject": return tr("ComfyUI refused that workflow — {detail}.", { detail: r.detail || tr("check the checkpoint name") });
-    case "comfy-failed": return tr("The drawing failed partway — {detail}.", { detail: r.detail || tr("check the ComfyUI window") });
-    case "comfy-slow": return r.kind === "video" || /clip/i.test(String(r.detail || ""))
-      ? tr("That clip ran past half an hour, so I gave up. Try fewer frames, fewer steps or a smaller size.")
-      : tr("That took over five minutes, so I gave up. Try fewer steps or a smaller size.");
-    case "comfy-noprompt": return tr("Tell me what to draw.");
-    default: return tr("Something went wrong while drawing.");
-  }
-}
