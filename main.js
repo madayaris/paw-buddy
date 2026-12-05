@@ -97,6 +97,7 @@ const DEFAULTS = {
   // looks
   mouthFlap: true,          // flip between the Talking and Resting photos while it speaks
   moodFx: true,             // hearts, sparkles and the like
+  motionOn: true,           // play the moving pictures (motion.js) instead of the still photos
 
   // how it moves: roam (the whole screen), nearby (a little way either side of
   // where you put it) or stay (in place; it still breathes, looks around and reacts)
@@ -128,6 +129,7 @@ let memory = null;
 let diag = null;           // logs\errors.log and the opt-in usage counts (diag.js)
 let services = null;        // local servers started with the pet (services.js)
 let daily = null;           // reminders and the focus timer (daily.js)
+let motion = null;          // the moving pictures, one loop per pose (motion.js)
 let petWin = null;
 let settingsWin = null;
 let tray = null;
@@ -1396,11 +1398,20 @@ if (!app.requestSingleInstanceLock()) {
       powerMonitor.on("unlock-screen", () => daily?.tick());
     });
 
+    step("moving pictures", () => {
+      motion = require("./motion.js")({
+        app, fs, path, ipcMain,
+        broadcast,
+        count: (kind, n) => diag?.count(kind, n),
+      });
+    });
+
     step("character packs", () => {
       require("./packs.js")({
         app, fs, path, ipcMain, dialog,
         getStore: () => store,
         patchStore,
+        motion,
         count: (kind, n) => diag?.count(kind, n),
         getWin: () => settingsWin && !settingsWin.isDestroyed() ? settingsWin : petWin,
         tr,

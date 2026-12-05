@@ -4,6 +4,23 @@ Your own pet, cut out of a real photo, living on your Windows desktop. It walks 
 the bottom of the screen, talks in speech bubbles, throws out jokes and advice while
 you work, catches files you drag onto it, and answers with Claude.
 
+## New in 1.11
+
+- **Moving pictures.** Every pose can now have a moving version next to its photo: a looping
+  animated WebP, GIF or PNG (APNG) in which the pet breathes, blinks, flicks its tail, talks,
+  dozes… Add one with **+ moving** under a pose in Settings → *How it looks*; **×** takes it off.
+  The pet plays the moving one when there is one, and the photo otherwise. *Use the moving
+  pictures* turns them all off at once (for a slow PC, or if you prefer the photos). They are
+  kept as files in `%APPDATA%\Desk Pet\motion\`, not in the settings, and character packs carry
+  them (`"motion"` in `pack.json`; older versions ignore it and use the photos).
+- **Smoother, more alive movement.** Poses fade into each other instead of popping. It speeds up
+  and slows down instead of starting and stopping dead, slows before an edge, turns round
+  instead of flipping, and its stride follows the ground it covers. Landings squash and wobble
+  back, hops stretch and squash, and it leans as it sets off. Carried, it hangs from where you
+  hold it and swings behind the way you move — and let go while moving, it is **thrown**: it
+  flies, bounces off the side of the screen, lands with a little bounce and skids to a stop.
+  Falling, it shows its *Surprised* pose.
+
 ## New in 1.10
 
 - **Drawing, clips and poses from one photo are gone.** The pet no longer makes pictures or
@@ -307,6 +324,7 @@ main.js               overlay window, tray, storage, all API calls
 diag.js               logs\errors.log, and the usage counts when they are switched on
 daily.js              reminders and the focus timer
 packs.js, zip.js      character packs (.pawpack files)
+motion.js             the moving pictures, one looping animation per pose
 renderer/when.js      reads “ingatkan aku jam 3 sore …” and “/fokus 25”
 services.js           starts Ollama / LM Studio with the pet, keeps the model loaded
 renderer/posegen.js   cuts a pose sheet into sprites
@@ -321,7 +339,8 @@ Settings and poses are saved in `%APPDATA%/Desk Pet/store.json`. The API key is 
 what they printed (`ollama.log`), and every error (`errors.log`). The usage
 counts, if you switched them on, are in `stats.json`. Reminders are in `reminders.json`, and
 installed character packs in `packs\` (the one you had before the last pack in
-`packs\_sebelumnya`).
+`packs\_sebelumnya`). The moving pictures are in `motion\`, one file per pose
+(`idle.webp`, `walk.webp`, …).
 
 ## Known edges
 
