@@ -78,6 +78,13 @@ contextBridge.exposeInMainWorld("pet", {
   packsExport: (meta) => ipcRenderer.invoke("packs:export", meta),
   packsRestore: () => ipcRenderer.invoke("packs:restorePrevious"),
 
+  // moving pictures, one loop per pose (motion.js)
+  motionGet: () => ipcRenderer.invoke("motion:get"),
+  motionInfo: () => ipcRenderer.invoke("motion:info"),
+  motionSet: (slot, data) => ipcRenderer.invoke("motion:set", slot, data),
+  motionClear: (slot) => ipcRenderer.invoke("motion:clear", slot),
+  onMotion: on("motion"),
+
   reportHitboxes: (boxes) => ipcRenderer.send("hitboxes", boxes),
   reportSleeping: (v) => ipcRenderer.send("sleeping", v),
   reportConvo: (v) => ipcRenderer.send("convo", v),

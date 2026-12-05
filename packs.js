@@ -15,6 +15,9 @@
  *      "avoid": ["politik", "…"],          topics it steers away from
  *      "voice": { "openaiVoice": "coral", "elevenVoice": "…", "ttsServerVoice": "…", "ttsStyle": "…" },
  *      "poses": { "idle": "poses/idle.png", "walk": ["poses/walk-1.png", "poses/walk-2.png"], "talk": "…", … },
+ *      "motion": { "idle": "motion/idle.webp", "walk": "motion/walk.webp", … },
+ *                                         optional (1.11+): a looping animation per pose;
+ *                                         older versions ignore it and use the photos
  *      "preview": "preview.png"           optional; the idle pose otherwise
  *    }
  *
@@ -27,6 +30,7 @@
  * ------------------------------------------------------------------ */
 
 const zip = require("./zip.js");
+const { moves } = require("./motion.js");
 
 const FORMAT = "pawpack/1";
 const PREVIOUS = "_sebelumnya";
@@ -99,6 +103,18 @@ function validate(raw, files, opts = {}) {
   }
   if (!poses.idle && !opts.loose) throw new PackError("no-idle", "a pack needs at least the resting (idle) pose");
 
+  // moving pictures: one looping animation per slot. One that turns out not to move is left out.
+  const motion = {};
+  const msrc = raw.motion && typeof raw.motion === "object" && !Array.isArray(raw.motion) ? raw.motion : {};
+  for (const slot of SLOTS) {
+    const v = msrc[slot];
+    if (typeof v !== "string" || !v) continue;
+    const stored = take(v, `motion/${slot}`);
+    const buf = images.get(stored);
+    if (sniff(buf) === "jpg" || !moves(buf, sniff(buf))) { images.delete(stored); continue; }
+    motion[slot] = stored;
+  }
+
   const voice = {};
   const v = raw.voice && typeof raw.voice === "object" ? raw.voice : {};
   for (const [k, max] of Object.entries(VOICE_KEYS)) { const s = str(v[k], max); if (s) voice[k] = s; }
@@ -116,6 +132,7 @@ function validate(raw, files, opts = {}) {
     avoid: (Array.isArray(raw.avoid) ? raw.avoid : []).map((a) => str(a, 120)).filter(Boolean).slice(0, 12),
     voice,
     poses,
+    motion,
     preview: raw.preview ? take(raw.preview, "preview") : "",
   };
   return { manifest, images };
@@ -139,6 +156,7 @@ module.exports = function packs(ctx) {
   const count = ctx.count || (() => {});
   const getWin = ctx.getWin || (() => null);
   const tr = ctx.tr || ((x) => x);
+  const motion = ctx.motion || null;                    // motion.js: the moving pictures on disk
 
   const root = () => path.join(app.getPath("userData"), "packs");
   const dirOf = (id) => {
@@ -152,7 +170,8 @@ module.exports = function packs(ctx) {
     const dir = dirOf(id);
     const manifest = JSON.parse(fs.readFileSync(path.join(dir, "pack.json"), "utf8"));
     const files = new Map();
-    const want = [...Object.values(manifest.poses || {}).flat(), manifest.preview].filter(Boolean);
+    const want = [...Object.values(manifest.poses || {}).flat(), ...Object.values(manifest.motion || {}), manifest.preview]
+      .filter((v) => typeof v === "string" && v);
     for (const rel of want) {
       const p = zip.cleanName(rel);
       if (p) files.set(p, fs.readFileSync(path.join(dir, p)));
@@ -166,6 +185,7 @@ module.exports = function packs(ctx) {
     const tmp = dir + ".new";
     fs.rmSync(tmp, { recursive: true, force: true });
     fs.mkdirSync(path.join(tmp, "poses"), { recursive: true });
+    fs.mkdirSync(path.join(tmp, "motion"), { recursive: true });
     for (const [name, buf] of images) fs.writeFileSync(path.join(tmp, name), buf);
     fs.writeFileSync(path.join(tmp, "pack.json"), JSON.stringify({ ...manifest, id }, null, 2));
     fs.rmSync(dir, { recursive: true, force: true });
@@ -187,6 +207,13 @@ module.exports = function packs(ctx) {
         if (p) { const n = `poses/${slot}.${p.kind}`; images.set(n, p.buf); poses[slot] = n; }
       }
     }
+    const moving = {};
+    for (const [slot, m] of Object.entries(motion?.all() || {})) {
+      if (!m.data || m.data.length > MAX_IMAGE) continue;
+      const n = `motion/${slot}.${m.kind}`;
+      images.set(n, m.data);
+      moving[slot] = n;
+    }
     const voice = {};
     for (const k of Object.keys(VOICE_KEYS)) if (s[k]) voice[k] = s[k];
     const name = str(meta.name || s.name, 40) || "Pet";
@@ -203,6 +230,7 @@ module.exports = function packs(ctx) {
       avoid: String(s.avoidTopics || "").split(/\n|;/).map((a) => str(a, 120)).filter(Boolean).slice(0, 12),
       voice,
       poses,
+      motion: moving,
       preview: "",
     };
     return { manifest, images };
@@ -224,6 +252,7 @@ module.exports = function packs(ctx) {
           id, name: manifest.name, version: manifest.version, author: manifest.author, license: manifest.license,
           description: manifest.description, language: manifest.language,
           poses: Object.keys(manifest.poses).length,
+          moving: Object.keys(manifest.motion || {}).length,
           preview: pv && pv.length < 2_000_000 ? toDataUrl(pv, sniff(pv)) : "",
           current: id === s.packId,
           previous: id === PREVIOUS,
@@ -271,7 +300,7 @@ module.exports = function packs(ctx) {
     try {
       const { manifest, images } = readDir(id);       // read first: it may be _sebelumnya itself
       const before = current();
-      if (Object.keys(before.manifest.poses).length || before.manifest.personality) {
+      if (Object.keys(before.manifest.poses).length || Object.keys(before.manifest.motion).length || before.manifest.personality) {
         writeDir(PREVIOUS, { ...before.manifest, id: PREVIOUS, name: getStore().packName || before.manifest.name }, before.images);
       }
 
@@ -289,6 +318,12 @@ module.exports = function packs(ctx) {
       };
       if (manifest.personality) patch.personality = manifest.personality;
       Object.assign(patch, manifest.voice);
+      // the moving pictures go with the character: the new set, or none
+      if (motion) {
+        const map = {};
+        for (const [slot, ref] of Object.entries(manifest.motion || {})) { const b = images.get(ref); if (b) map[slot] = b; }
+        motion.replaceAll(map);
+      }
       patchStore(patch);
       count("packs");
       return { ok: true, name: manifest.name };

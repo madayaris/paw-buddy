@@ -4,7 +4,7 @@
 
 const $ = (id) => document.getElementById(id);
 const tr = (s, v) => I18N.t(s, v);           // English or Bahasa Indonesia, per Settings
-const petEl = $("pet"), imgEl = $("petImg"), shadowEl = $("shadow");
+const petEl = $("pet"), bodyEl = $("petBody"), imgEl = $("petImg"), shadowEl = $("shadow");
 const bubbleEl = $("bubble"), bubbleText = $("bubbleText");
 const menuEl = $("menu"), panelEl = $("panel"), listEl = $("list");
 const inputEl = $("input"), sendEl = $("send"), attachedEl = $("attached"), quickEl = $("quick");
@@ -82,7 +82,9 @@ let queuedSpeech = "";                  // said while it was still answering; as
 let carry = { text: "", at: 0 };        // a question cut off before any answer: joined to what comes next
 const stroke = { x: 0, y: 0, dist: 0, last: 0, cooldown: 0 };
 
-const a = { x: 200, y: 0, dir: 1, vx: 0, vy: 0, bob: 0, t: 0, until: 0 };
+// x, y: where it is. dir: the way it faces (1 or -1); face: the same, turning smoothly.
+// vx: speed now; vt: the speed it wants (it eases towards it). step: strides walked.
+const a = { x: 200, y: 0, dir: 1, face: 1, vx: 0, vt: 0, vy: 0, step: 0, t: 0, until: 0, slideUntil: 0 };
 const cursor = { x: 0, y: 0, over: false };
 let dragging = false, dragOffset = { x: 0, y: 0 }, dragMoved = 0, dragStart = 0;
 let fileHover = false;
@@ -106,6 +108,7 @@ let fileHover = false;
   upcoming = await window.pet.remindersList().catch(() => []);
   showFocus(await window.pet.focusGet().catch(() => null));
   setTimeout(() => say(messages.length ? greeting() : `I live here now. Right-click me for the menu.`, 6500), 1200);
+  loadMotion();
 })();
 
 function greeting() {
@@ -172,39 +175,118 @@ function toggleStay() {
 window.pet.onResized(() => { a.x = Math.min(a.x, window.innerWidth - cfg.size - 8); });
 
 /* ------------------------------- poses ------------------------------- */
+/* Every pose slot has a still photo (Settings → How it looks) and may also
+   have a moving picture: a looping animation kept next to it (motion.js).
+   The moving one is played when there is one and "Use the moving pictures"
+   is on; otherwise the still photo, as before. */
 
+let motion = {};                                   // slot → blob: URL of its moving picture
+const lively = () => cfg?.motionOn !== false;
+const clipOf = (slot) => (lively() && motion[slot]) || null;
+
+async function loadMotion() {
+  const got = await window.pet.motionGet().catch(() => ({}));
+  const old = Object.values(motion);
+  const next = {};
+  for (const [slot, m] of Object.entries(got || {})) {
+    if (m && m.data) next[slot] = URL.createObjectURL(new Blob([m.data], { type: m.mime || "image/webp" }));
+  }
+  motion = next;
+  setPose(mode, true);
+  setTimeout(() => old.forEach((u) => URL.revokeObjectURL(u)), 1500);   // once nothing shows them any more
+}
+window.pet.onMotion(() => loadMotion());
+
+/** Which slots to try for a state, best first. */
+const CHAIN = {
+  excited: ["excited", "happy", "talk", "idle"],
+  talk: ["talk", "idle"],
+  fall: ["surprised", "excited", "idle"],          // dropped or thrown: wide eyes on the way down
+};
+
+/** The picture for a state: { src, key, moving }. key names the pose, so frames of one pose never fade. */
 function poseFor(state) {
   const p = poses || {};
-  if (state === "walk" && Array.isArray(p.walk) && p.walk.length) {
-    return p.walk[walkFrame % p.walk.length];
+  if (state === "walk") {
+    const c = clipOf("walk");
+    if (c) return { src: c, key: "walk", moving: true };
+    if (Array.isArray(p.walk) && p.walk.length) return { src: p.walk[walkFrame % p.walk.length], key: "walk" };
   }
-  const direct = p[state];
-  if (direct) return direct;
-  if (state === "excited") return p.happy || p.talk || p.idle || null;
-  if (state === "talk") return p.idle || null;
-  if (state === "think") return p.idle || null;
-  if (state === "sleep") return p.idle || null;
-  return p.idle || null;
+  for (const slot of CHAIN[state] || [state, "idle"]) {
+    const c = clipOf(slot);
+    if (c) return { src: c, key: slot, moving: true };
+    if (p[slot] && !Array.isArray(p[slot])) return { src: p[slot], key: slot };
+  }
+  const c = clipOf("idle");
+  return c ? { src: c, key: "idle", moving: true } : null;
 }
 
-/** The photo for the feeling it is showing, if one was uploaded for it. */
+/** The picture for the feeling it is showing, if there is one for it. */
 function moodPose() {
   if (!moodNow || a.t > moodAt + moodDur + 0.5) return null;
-  for (const k of Express.LOOK[moodNow]?.pose || []) if (poses[k]) return poses[k];
+  for (const k of Express.LOOK[moodNow]?.pose || []) {
+    const c = clipOf(k);
+    if (c) return { src: c, key: k, moving: true };
+    if (poses[k] && !Array.isArray(poses[k])) return { src: poses[k], key: k };
+  }
   return null;
 }
 
-let currentSrc = "";
-function setPose(state) {
-  let src = null;
-  if (state === "talk" || state === "idle" || state === "think" || state === "excited") src = moodPose();
-  if (state === "talk" && speakingNow && cfg.mouthFlap !== false && poses.talk) {
-    // the mouth follows the voice: the Talking photo while it is loud, the resting one in between
-    src = mouthOpen ? poses.talk : (src || poses.idle || poses.talk);
+/* Two stacked layers: a new pose fades in over the old one instead of
+   popping. Frames inside one pose (walking photos, the moving mouth) swap
+   straight away, like a flip-book. */
+const view = (() => {
+  const layers = [imgEl, $("petImg2")];
+  let top = 0, src = "", z = 1, timer = 0, pending = 0;
+  function cut(el, on) {
+    el.classList.add("cut");
+    el.classList.toggle("shown", on);
+    void el.offsetWidth;                   // settle before the transition comes back
+    el.classList.remove("cut");
   }
-  src = src || poseFor(state) || FALLBACK_PET;
-  if (src !== currentSrc) { currentSrc = src; imgEl.src = src; }
+  function show(next, fade) {
+    if (next === src) return;
+    src = next;
+    clearTimeout(timer);
+    const cur = layers[top], other = layers[1 - top];
+    if (!fade) {
+      cur.src = next;
+      cut(cur, true);
+      cut(other, false);
+      return;
+    }
+    const n = ++pending;
+    cut(other, false);
+    other.style.zIndex = String(++z);
+    cur.style.zIndex = String(z - 1);
+    other.src = next;
+    const go = () => {
+      if (n !== pending) return;            // something newer came along meanwhile
+      other.classList.add("shown");
+      top = 1 - top;
+      timer = setTimeout(() => cut(cur, false), 220);
+    };
+    (other.decode ? other.decode() : Promise.resolve()).then(go, go);
+  }
+  return { show };
+})();
+
+let shownKey = "", shownMoving = false;
+function setPose(state, again) {
+  let pick = null, flip = false;
+  if (state === "talk" || state === "idle" || state === "think" || state === "excited") pick = moodPose();
+  if (state === "talk" && speakingNow && cfg.mouthFlap !== false && poses.talk && !clipOf("talk")) {
+    // the mouth follows the voice: the Talking photo while it is loud, the resting one in between
+    pick = mouthOpen ? { src: poses.talk, key: "talk" } : { src: (pick && pick.src) || poses.idle || poses.talk, key: "talk" };
+    flip = true;
+  }
+  pick = pick || poseFor(state) || { src: FALLBACK_PET, key: "fallback" };
+  const fade = lively() && !flip && pick.key !== shownKey && !again;
+  shownKey = pick.key;
+  view.show(pick.src, fade);
   petEl.classList.toggle("asleep", state === "sleep");
+  shownMoving = !!pick.moving;
+  petEl.classList.toggle("moving", shownMoving);
 }
 
 /* ------------------------------- feelings ------------------------------- */
@@ -233,6 +315,10 @@ function burst(kind, n) {
 }
 
 /* ----------------------------- the movement ----------------------------- */
+/* Lifelike rather than mechanical: it speeds up and slows down instead of
+   starting and stopping dead, turns round instead of flipping, squashes when
+   it lands and wobbles back, swings when carried, and can be thrown. The
+   leans and squashes run on little springs, so nothing ever snaps. */
 
 const floorTop = () => window.innerHeight - (cfg?.floorOffset ?? 6) - (cfg?.size ?? 150);
 
@@ -240,10 +326,31 @@ const FRAME_IDLE = 1000 / 30;
 const FRAME_SLEEP = 1000 / 12;
 const FRAME_ACTIVE = 1000 / 60;
 
+const TURN = 8;              // turning round: -1 → 1 takes about a quarter of a second
+const GRAVITY = 1700;
+
 let bubbleW = 0, bubbleH = 0, bubbleDirty = true;
 let panelW = 0, panelH = 0, panelTop = 0;
 let lastPetTransform = "", lastImgTransform = "";
 let lastShadowTransform = "", lastShadowWidth = -1, lastShadowOpacity = "";
+
+/* Springs for the body: lean (rot, degrees on screen), squash (sy), the
+   height of a hop (bob), and how much a carry swings from the top (hang). */
+const body = { rot: 0, rotV: 0, sy: 1, syV: 0, bob: 0, hang: 0 };
+function spring(key, target, k, c, dt) {
+  // small steps keep it steady even at the slow sleeping frame rate
+  for (let left = dt; left > 1e-6; left -= 1 / 120) {
+    const h = Math.min(left, 1 / 120);
+    body[key + "V"] += (k * (target - body[key]) - c * body[key + "V"]) * h;
+    body[key] += body[key + "V"] * h;
+  }
+}
+/** A push on the squash spring: negative squashes (a landing), positive stretches (a jump). */
+const bump = (v) => { body.syV += v; };
+function squash() { bump(-2.4); }
+
+const drag = { lastX: 0, lastY: 0, lastT: 0, vx: 0, vy: 0 };
+let hopPhase = 0;
 
 function loop(now) {
   if (document.hidden) {
@@ -252,8 +359,10 @@ function loop(now) {
   }
 
   const feeling = !!moodNow && a.t < moodAt + moodDur;
-  const active = dragging || fileHover || mode === "fall" || a.t < celebrateUntil || feeling || speakingNow;
-  const interval = asleep ? FRAME_SLEEP : active ? FRAME_ACTIVE : FRAME_IDLE;
+  const settling = Math.abs(body.syV) > 0.04 || Math.abs(body.rotV) > 0.6 || Math.abs(body.rot) > 0.4 ||
+    a.face !== a.dir || Math.abs(a.vx) > 1;
+  const active = dragging || fileHover || mode === "fall" || a.t < celebrateUntil || feeling || speakingNow || settling;
+  const interval = asleep && !settling ? FRAME_SLEEP : active ? FRAME_ACTIVE : FRAME_IDLE;
   const since = now - (loop.lastRender || 0);
   if (since < interval - 1) {
     requestAnimationFrame(loop);
@@ -265,126 +374,200 @@ function loop(now) {
 
   const maxX = Math.max(4, window.innerWidth - cfg.size - 4);
   const ft = floorTop();
-  let rot = 0, scaleY = 1;
+  const moving = shownMoving;              // the picture on show moves by itself: no made-up breathing on top
+  let rotT = 0, syT = 1, bobT = 0, hangT = 0;
+  let rotK = 220, rotC = 26;
+  let grounded = true;
 
   if (dragging) {
     mode = "excited";
-    a.bob = 0;
-    rot = Math.sin(a.t * 12) * 3;
+    grounded = false;
+    // it hangs from where it is held and swings behind the way it is carried
+    hangT = 1;
+    if (performance.now() - drag.lastT > 60) { drag.vx *= Math.exp(-10 * dt); drag.vy *= Math.exp(-10 * dt); }   // the hand stopped
+    rotT = Math.max(-24, Math.min(24, drag.vx * 0.022));
+    rotK = 70; rotC = 5;
+    syT = 1.04;
+    a.vx = 0;
   } else if (mode === "fall") {
-    a.vy += 1500 * dt;
+    grounded = false;
+    a.vy += GRAVITY * dt;
     a.y += a.vy * dt;
-    if (a.y >= ft) { a.y = ft; a.vy = 0; mode = "idle"; a.until = a.t + 1.2; squash(); }
-    rot = Math.min(10, a.vy / 60);
+    a.x += a.vx * dt;
+    a.vx *= Math.exp(-0.6 * dt);
+    if (a.x < 4 || a.x > maxX) {                       // a wall: bounce off it
+      a.x = Math.max(4, Math.min(maxX, a.x));
+      a.vx = -a.vx * 0.45;
+      a.dir = a.vx >= 0 ? 1 : -1;
+      bump(-0.8);
+    }
+    syT = 1 + Math.min(0.12, Math.abs(a.vy) / 6000);   // stretched by the speed
+    rotT = Math.max(-14, Math.min(14, a.vx * 0.02));
+    if (a.y >= ft) {
+      a.y = ft;
+      const hit = a.vy;
+      bump(-Math.min(3.6, 0.9 + hit / 450));
+      if (hit > 520) {
+        a.vy = -hit * 0.3;                              // one smaller bounce
+      } else {
+        a.vy = 0;
+        a.vx *= 0.35;
+        a.vt = 0;
+        a.slideUntil = a.t + 0.8;                       // skids to a stop: no walking legs for that
+        mode = "idle";
+        a.until = a.t + 1.2;
+        if (moveMode() !== "roam") setTimeout(setHome, 400);   // thrown somewhere new: home is there now
+      }
+    }
   } else if (asleep) {
     mode = "sleep";
-    a.y = ft;
-    scaleY = 1 + Math.sin(a.t * 1.1) * 0.02;
+    a.vt = 0;
+    a.vx = 0;
+    if (!moving) syT = 1 + Math.sin(a.t * 1.1) * 0.02;
   } else if (fileHover) {
     mode = "excited";
     const target = Math.min(maxX, Math.max(4, cursor.x - cfg.size / 2));
     const d = target - a.x;
     if (moveMode() !== "stay" && Math.abs(d) > 3) { a.x += Math.sign(d) * Math.min(Math.abs(d), 340 * dt); a.dir = Math.sign(d); }
-    a.bob = Math.abs(Math.sin(a.t * 13)) * 15;
-    a.y = ft - a.bob;
-    rot = Math.sin(a.t * 13) * 4;
+    ({ bobT, syT } = hop(dt, 2.1, cfg.size * 0.1));
+    rotT = Math.sin(a.t * 13) * 4;
   } else if (a.t < celebrateUntil) {
     mode = "excited";                     // a happy hop: level up, or a good scratch
-    a.bob = Math.abs(Math.sin(a.t * 9)) * 22;
-    a.y = ft - a.bob;
-    rot = Math.sin(a.t * 9) * 5;
+    ({ bobT, syT } = hop(dt, 1.45, cfg.size * 0.15));
+    rotT = Math.sin(a.t * 9) * 5;
   } else if (speakingNow) {
     mode = "talk";                        // the body moves with how loud the voice is
     talkLevel = talkLevel * 0.45 + Voice.level() * 0.55;
     if (!mouthOpen && talkLevel > 0.22) { mouthOpen = true; mouthAt = a.t; }
     else if (mouthOpen && talkLevel < 0.1 && a.t - mouthAt > 0.07) mouthOpen = false;
-    a.bob = talkLevel * 7 + Math.abs(Math.sin(a.t * 6)) * 1.2;
-    a.y = ft - a.bob;
-    rot = Math.sin(a.t * 6) * (0.8 + talkLevel * 2.2);
-    scaleY = 1 + talkLevel * 0.07;
+    bobT = talkLevel * 7 + Math.abs(Math.sin(a.t * 6)) * 1.2;
+    rotT = Math.sin(a.t * 6) * (0.8 + talkLevel * 2.2);
+    syT = 1 + talkLevel * 0.07;
   } else if (busy) {
     mode = "think";
-    a.bob = Math.sin(a.t * 3.4) * 3;
-    a.y = ft - a.bob;
-    rot = Math.sin(a.t * 2.2) * 2.5;
+    bobT = 1.5 + Math.sin(a.t * 3.4) * 1.5;
+    rotT = Math.sin(a.t * 2.2) * 2.5;
   } else if (panelOpen || bubbleEl.classList.contains("on")) {
     mode = "talk";
-    a.bob = Math.abs(Math.sin(a.t * 5)) * 2;
-    a.y = ft - a.bob;
+    bobT = Math.abs(Math.sin(a.t * 5)) * 2;
   } else if (moveMode() === "stay") {
-    // stays put: breathes, and now and then looks the other way
+    // stays put: breathes, and now and then turns to look the other way
+    a.vt = 0;
     mode = "idle";
-    a.vx = 0;
     if (a.t > a.until) {
       if (Math.random() < 0.4) a.dir = -a.dir;
       a.until = a.t + 5 + Math.random() * 8;
     }
-    a.bob = 0;
-    a.y = ft;
-    scaleY = 1 + Math.sin(a.t * 1.9) * 0.018;
+    if (!moving) syT = 1 + Math.sin(a.t * 1.9) * 0.018;
   } else {
     // roam the screen, or keep to a stretch either side of home
     const near = moveMode() === "nearby";
     const lo = near ? Math.max(4, Math.min(maxX, homePx() - NEARBY)) : 4;
     const hi = near ? Math.max(lo, Math.min(maxX, homePx() + NEARBY)) : maxX;
     if (a.t > a.until) {
-      if (a.x < lo - 2 || a.x > hi + 2) {          // wandered off (or was carried off): head back
-        mode = "walk";
-        a.dir = a.x < lo ? 1 : -1;
-        a.vx = a.dir * 55;
+      if (a.x < lo - 2 || a.x > hi + 2) {               // wandered off (or was carried off): head back
+        a.vt = (a.x < lo ? 1 : -1) * 58;
         a.until = a.t + 2.5;
-      } else if (Math.random() < 0.45) { mode = "idle"; a.vx = 0; a.until = a.t + 1.8 + Math.random() * 4; }
-      else {
-        mode = "walk";
-        a.dir = Math.random() < 0.5 ? -1 : 1;
-        a.vx = a.dir * (30 + Math.random() * 30);
-        a.until = a.t + 1.6 + Math.random() * 3;
+      } else if (Math.random() < 0.45) {
+        a.vt = 0;
+        a.until = a.t + 1.8 + Math.random() * 4;
+      } else {
+        const way = a.x - lo < 60 ? 1 : hi - a.x < 60 ? -1 : Math.random() < 0.5 ? -1 : 1;
+        a.vt = way * (32 + Math.random() * 30);
+        a.until = a.t + 1.8 + Math.random() * 3;
       }
     }
-    if (mode === "walk") {
-      const inside = a.x >= lo && a.x <= hi;
-      a.x += a.vx * dt;
-      if (inside && a.x < lo) { a.x = lo; a.vx = Math.abs(a.vx); a.dir = 1; }
-      if (inside && a.x > hi) { a.x = hi; a.vx = -Math.abs(a.vx); a.dir = -1; }
-      walkFrame = Math.floor(a.t * 6);
-      a.bob = Math.abs(Math.sin(a.t * 8.5)) * 7;
-      rot = Math.sin(a.t * 8.5) * 2;
-      a.y = ft - a.bob;
-    } else {
-      a.bob = 0;
-      a.y = ft;
-      scaleY = 1 + Math.sin(a.t * 1.9) * 0.018;
+    // slow down before the edge of where it may go, rather than bumping into it
+    const inside = a.x >= lo - 1 && a.x <= hi + 1;
+    if (inside && a.vt) {
+      const stop = Math.abs(a.vx) / 6 + 3;
+      if ((a.vt < 0 && a.x - lo < stop) || (a.vt > 0 && hi - a.x < stop)) { a.vt = 0; a.until = Math.min(a.until, a.t + 0.5 + Math.random()); }
     }
+    let want = a.vt;
+    if (want && Math.sign(want) !== a.dir) {             // facing the wrong way: stop, turn round, then go
+      if (Math.abs(a.vx) < 6) a.dir = Math.sign(want);
+      want = 0;
+    }
+    if (Math.abs(a.face - a.dir) > 0.25) want = 0;       // finish turning first
+    const before = a.vx;
+    a.vx += (want - a.vx) * (1 - Math.exp(-(want === 0 ? 6 : 2.6) * dt));
+    if (!want && Math.abs(a.vx) < 0.6) a.vx = 0;
+    a.x += a.vx * dt;
+    if (inside) a.x = Math.min(hi, Math.max(lo, a.x));
+    const pace = Math.min(1, Math.abs(a.vx) / 45);
+    // about to set off (or turning round to): the walking picture already, so it does not flick back to sitting
+    mode = a.vt || (pace > 0.2 && a.t > a.slideUntil) ? "walk" : "idle";
+    // strides follow the ground it covers, so the feet do not slide
+    a.step += (Math.abs(a.vx) * dt) / Math.max(30, cfg.size * 0.34);
+    walkFrame = Math.floor(a.step);
+    const walkMoves = !!clipOf("walk");
+    bobT = Math.abs(Math.sin(a.step * Math.PI)) * (walkMoves ? 2 : 6) * pace;
+    rotT = Math.sin(a.step * Math.PI) * (walkMoves ? 0.7 : 2) * pace;
+    rotT += Math.max(-4, Math.min(4, (-(a.vx - before) / Math.max(dt, 1e-3)) * 0.02));   // leans back as it sets off
+    if (mode === "idle" && !moving) syT = 1 + Math.sin(a.t * 1.9) * 0.018;
+  }
+
+  // not walking: any speed left over (a throw, an interrupted walk) dies away on the spot
+  if (grounded && mode !== "walk" && mode !== "fall") {
+    a.x += a.vx * dt;
+    a.vx *= Math.exp(-7 * dt);
+    if (Math.abs(a.vx) < 0.6) a.vx = 0;
   }
 
   if (!speakingNow) { mouthOpen = false; talkLevel = 0; }
 
+  // turning round: the picture narrows and widens again, with a tiny hop
+  if (a.face !== a.dir) {
+    const d = a.dir - a.face, stepT = TURN * dt;
+    a.face = Math.abs(d) <= stepT ? a.dir : a.face + Math.sign(d) * stepT;
+  }
+  const turnLift = (1 - Math.abs(a.face)) * cfg.size * 0.045;
+
   // a feeling plays on top of whatever it is doing
-  let grow = 1;
+  let grow = 1, moodDy = 0;
   if (moodNow && !dragging && !asleep && mode !== "fall" && mode !== "walk") {
     const m = Express.moodMotion(moodNow, a.t - moodAt, moodDur);
-    a.y += m.dy; rot += m.rot; scaleY *= m.sy; grow = m.s;
+    moodDy = m.dy; rotT += m.rot; syT *= m.sy; grow = m.s;
   }
   if (moodNow && a.t > moodAt + moodDur + 0.5) moodNow = null;
+
+  spring("rot", rotT, rotK, rotC, dt);
+  spring("sy", syT, 320, 15, dt);
+  body.sy = Math.max(0.7, Math.min(1.3, body.sy));
+  body.hang += (hangT - body.hang) * (1 - Math.exp(-10 * dt));
+  if (grounded && mode !== "fall") {
+    body.bob += (bobT - body.bob) * (1 - Math.exp(-30 * dt));
+    a.y = ft - body.bob - turnLift + moodDy;
+  } else {
+    body.bob = 0;
+  }
 
   if (a.x > maxX) a.x = maxX;
   if (a.x < 4) a.x = 4;
   setPose(mode);
 
-  const petT = `translate3d(${a.x}px, ${a.y}px, 0)`;
+  const petT = `translate3d(${a.x.toFixed(1)}px, ${a.y.toFixed(1)}px, 0)`;
   if (petT !== lastPetTransform) { lastPetTransform = petT; petEl.style.transform = petT; }
 
-  const imgT =
-    `scale(${grow.toFixed(3)}) scaleX(${a.dir}) rotate(${rot.toFixed(2)}deg) scaleY(${(scaleY * (squashUntil > a.t ? 0.86 : 1)).toFixed(3)})`;
-  if (imgT !== lastImgTransform) { lastImgTransform = imgT; imgEl.style.transform = imgT; }
+  // squashed flatter means wider: it keeps its volume
+  const face = a.face >= 0 ? 1 : -1;
+  const sy = body.sy;
+  const sx = 1 / Math.sqrt(sy);
+  const fx = face * Math.max(0.06, Math.abs(a.face));
+  // held: it swings from near the top (where the hand is) instead of from its feet
+  const th = (body.rot * Math.PI) / 180, L = body.hang * cfg.size * 0.8;
+  const hx = -L * Math.sin(th), hy = -L * (1 - Math.cos(th));
+  const imgT = `translate(${hx.toFixed(1)}px, ${hy.toFixed(1)}px) scale(${(grow * fx * sx).toFixed(3)}, ${(grow * sy).toFixed(3)}) ` +
+    `rotate(${(body.rot * face).toFixed(2)}deg)`;
+  if (imgT !== lastImgTransform) { lastImgTransform = imgT; bodyEl.style.transform = imgT; }
 
   const sw = cfg.size * 0.6;
   if (sw !== lastShadowWidth) { lastShadowWidth = sw; shadowEl.style.width = sw + "px"; }
   const lift = 1 - Math.min(1, Math.max(0, ft - a.y) / 30);
   const shadowT =
-    `translate3d(${a.x + cfg.size / 2 - sw / 2}px, ${ft + cfg.size - 8}px, 0) scale(${0.6 + lift * 0.4})`;
+    `translate3d(${(a.x + cfg.size / 2 - sw / 2).toFixed(1)}px, ${ft + cfg.size - 8}px, 0) scale(${(0.6 + lift * 0.4) * (0.85 + 0.15 * sx)})`;
   if (shadowT !== lastShadowTransform) { lastShadowTransform = shadowT; shadowEl.style.transform = shadowT; }
-  const shadowO = String(0.14 + lift * 0.2);
+  const shadowO = String((0.14 + lift * 0.2).toFixed(3));
   if (shadowO !== lastShadowOpacity) { lastShadowOpacity = shadowO; shadowEl.style.opacity = shadowO; }
 
   placePanel();
@@ -393,8 +576,14 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 
-let squashUntil = 0;
-function squash() { squashUntil = a.t + 0.14; }
+/** Hopping up and down: height and squash for this moment. Stretches on the way up and down, squashes on landing. */
+function hop(dt, perSecond, height) {
+  const before = hopPhase;
+  hopPhase = (hopPhase + perSecond * dt) % 1;
+  if (hopPhase < before) bump(-1.3);                    // feet back on the ground
+  const p = hopPhase;
+  return { bobT: 4 * p * (1 - p) * height, syT: 1 + 0.08 * Math.abs(1 - 2 * p) * Math.min(1, p * 12) };
+}
 
 /* ------------------------------ hit boxes ------------------------------ */
 
@@ -425,6 +614,10 @@ window.pet.onCursor((c) => {
   cursor.x = c.x; cursor.y = c.y; cursor.over = c.over;
   if (c.over && asleep && !outOfTokens) wake();
   if (dragging) {
+    const t = performance.now(), gap = Math.max(0.012, (t - drag.lastT) / 1000);
+    drag.vx = drag.vx * 0.5 + ((c.x - drag.lastX) / gap) * 0.5;
+    drag.vy = drag.vy * 0.5 + ((c.y - drag.lastY) / gap) * 0.5;
+    Object.assign(drag, { lastX: c.x, lastY: c.y, lastT: t });
     a.x = Math.max(4, Math.min(window.innerWidth - cfg.size - 4, c.x - dragOffset.x));
     a.y = Math.max(0, Math.min(window.innerHeight - 20, c.y - dragOffset.y));
     dragMoved += 1;
@@ -581,6 +774,7 @@ petEl.addEventListener("pointerdown", (e) => {
   dragMoved = 0;
   dragStart = Date.now();
   dragOffset = { x: e.clientX - a.x, y: e.clientY - a.y };
+  Object.assign(drag, { lastX: e.clientX, lastY: e.clientY, lastT: performance.now(), vx: 0, vy: 0 });
   petEl.classList.add("grabbing");
   petEl.setPointerCapture?.(e.pointerId);
   touch();
@@ -592,8 +786,13 @@ window.addEventListener("pointerup", () => {
   petEl.classList.remove("grabbing");
   const quick = Date.now() - dragStart < 260 && dragMoved < 6;
   if (quick) { togglePanel(); }
-  else if (a.y < floorTop() - 4) { mode = "fall"; a.vy = 0; }
-  else { a.y = floorTop(); mode = "idle"; a.until = a.t + 1; }
+  else {
+    // let go while moving: it keeps some of that speed, so it can be tossed
+    a.vx = Math.max(-900, Math.min(900, drag.vx * 0.55));
+    if (Math.abs(a.vx) > 40) a.dir = a.vx > 0 ? 1 : -1;
+    if (a.y < floorTop() - 4) { mode = "fall"; a.vy = Math.max(-700, Math.min(400, drag.vy * 0.45)); }
+    else { a.y = floorTop(); mode = "idle"; a.until = a.t + 1; a.vt = 0; a.slideUntil = a.t + 0.8; squash(); }
+  }
   if (!quick && moveMode() !== "roam") setHome();      // put somewhere new: that is home now
 });
 

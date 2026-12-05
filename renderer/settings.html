@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta http-equiv="Content-Security-Policy"
-      content="default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+      content="default-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self';" />
 <title>Desk Pet — settings</title>
 <link rel="stylesheet" href="settings.css" />
 </head>
@@ -61,6 +61,10 @@
         <input id="mouthFlap" type="checkbox" /></label>
       <label class="switch"><span>Show its feelings with hearts, sparkles and the like</span>
         <input id="moodFx" type="checkbox" /></label>
+      <label class="switch"><span>Use the moving pictures — each pose breathes, blinks and moves on its own</span>
+        <input id="motionOn" type="checkbox" /></label>
+      <p class="note" id="motionNote">A pose can have a moving picture as well as its photo: an animated WebP, GIF or
+        PNG that loops. Add one with <b>+ moving</b> under a pose. Without one, the photo is used.</p>
 
       <label class="field"><span>How it moves</span>
         <div class="segs" id="movement">

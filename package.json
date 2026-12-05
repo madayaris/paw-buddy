@@ -1,7 +1,7 @@
 {
   "name": "desk-pet",
   "productName": "Desk Pet",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "description": "Your own pet, living on your Windows desktop, doubling as an assistant.",
   "main": "main.js",
   "author": "You",
@@ -34,6 +34,7 @@
       "daily.js",
       "zip.js",
       "packs.js",
+      "motion.js",
       "renderer/**/*",
       "assets/**/*"
     ],

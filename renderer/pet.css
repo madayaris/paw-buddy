@@ -78,11 +78,16 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 
 #pet{position:absolute;top:0;left:0;will-change:transform;cursor:grab}
 #pet.grabbing{cursor:grabbing}
-#petImg{width:100%;height:100%;object-fit:contain;object-position:bottom center;
-  will-change:transform;pointer-events:none}
+/* The pet's picture: two stacked layers, so one pose can fade into the next. */
+#petBody{position:absolute;inset:0;transform-origin:50% 100%;will-change:transform;pointer-events:none}
+#petBody .layer{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:bottom center;
+  pointer-events:none;opacity:0;transition:opacity .18s ease-out}
+#petBody .layer.shown{opacity:1}
+#petBody .layer.cut{transition:none}
 
 #zzz{position:absolute;top:-4px;right:-10px;display:none}
 #pet.asleep #zzz{display:block}
+#pet.asleep.moving #zzz{display:none}     /* the moving sleep picture brings its own */
 #zzz span{position:absolute;font-size:15px;color:#CFE2F0;font-weight:600;
   text-shadow:0 1px 3px rgba(0,0,0,.5);animation:float 3s linear infinite;opacity:0}
 #zzz span:nth-child(2){animation-delay:1s;font-size:12px}

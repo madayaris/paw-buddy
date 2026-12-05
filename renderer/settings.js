@@ -22,6 +22,7 @@ const SLOTS = [
   I18N.translatePage(document);
   fill();
   buildPoses();
+  loadMoving();
   keyNote();
   usageNote();
   statsNote();
@@ -306,6 +307,22 @@ function buildPoses() {
     card.append(input);
     card.onclick = () => input.click();
 
+    // its moving picture: a looping animation played instead of the photo
+    const mv = document.createElement("button");
+    mv.className = "mv";
+    const clip = document.createElement("input");
+    clip.type = "file";
+    clip.accept = "image/webp,image/gif,image/png";
+    clip.hidden = true;
+    clip.onchange = () => { addMoving(card, slot, clip.files[0]); clip.value = ""; };
+    clip.onclick = (e) => e.stopPropagation();
+    mv.onclick = (e) => {
+      e.stopPropagation();
+      if (e.target.classList.contains("x")) removeMoving(card, slot);
+      else clip.click();
+    };
+    card.append(mv, clip);
+
     host.append(card);
     paint(card, slot);
   });
@@ -313,15 +330,32 @@ function buildPoses() {
 
 function paint(card, slot) {
   const val = cfg.poses?.[slot.key];
-  const src = slot.multi ? (val && val[0]) : val;
+  const clip = moving[slot.key];
+  const src = clip || (slot.multi ? (val && val[0]) : val);
   const box = card.querySelector(".box");
   box.replaceChildren();
+  card.classList.toggle("moving", !!clip);
+  const mv = card.querySelector(".mv");
+  if (mv) {
+    mv.replaceChildren();
+    if (clip) {
+      mv.append(document.createTextNode("▶ " + tr("moving")));
+      const x = document.createElement("span");
+      x.className = "x";
+      x.textContent = "×";
+      x.title = tr("Remove the moving picture");
+      mv.append(x);
+    } else {
+      mv.textContent = "+ " + tr("moving");
+    }
+    mv.title = tr(clip ? "Replace the moving picture" : "Add a moving picture: an animated WebP, GIF or PNG that loops");
+  }
   if (src) {
     const img = document.createElement("img");
     img.src = src;
     box.append(img);
     card.classList.add("filled");
-    if (slot.multi && val.length > 1) {
+    if (!clip && slot.multi && val.length > 1) {
       const n = document.createElement("div");
       n.className = "cap";
       n.textContent = tr("{n} frames", { n: val.length });
@@ -356,6 +390,54 @@ async function handleUpload(card, slot, files) {
   } finally {
     card.classList.remove("busy");
   }
+}
+
+/* ---------------------------- moving pictures ---------------------------- */
+
+let moving = {};                                  // slot → blob: URL of its moving picture
+
+async function loadMoving() {
+  const got = await window.pet.motionGet().catch(() => ({}));
+  const old = Object.values(moving);
+  moving = {};
+  for (const [slot, m] of Object.entries(got || {})) {
+    if (m && m.data) moving[slot] = URL.createObjectURL(new Blob([m.data], { type: m.mime || "image/webp" }));
+  }
+  document.querySelectorAll("#poses .pose").forEach((card) => {
+    const slot = SLOTS.find((s) => s.key === card.dataset.slot);
+    if (slot) paint(card, slot);
+  });
+  old.forEach((u) => URL.revokeObjectURL(u));
+  const n = Object.keys(moving).length;
+  if (n) note("motionNote", n === 1 ? "1 pose has a moving picture." : tr("{n} poses have a moving picture.", { n }), "ok");
+}
+window.pet.onMotion(() => loadMoving());
+
+const MOVE_ERRORS = {
+  "too-big": "That file is too big — a moving picture must be under 16 MB.",
+  "bad-image": "That is not an animated WebP, GIF or PNG.",
+  still: "That picture does not move. Put still photos in the pose itself.",
+  empty: "That file is empty.",
+};
+
+async function addMoving(card, slot, file) {
+  if (!file) return;
+  card.classList.add("busy");
+  try {
+    const buf = await file.arrayBuffer();
+    const r = await window.pet.motionSet(slot.key, new Uint8Array(buf));
+    if (r && r.error) note("motionNote", MOVE_ERRORS[r.error] || r.detail || "That file would not open.", "bad");
+  } catch (e) {
+    note("motionNote", e.message || "That file would not open.", "bad");
+  } finally {
+    card.classList.remove("busy");
+  }
+}
+
+async function removeMoving(card, slot) {
+  card.classList.add("busy");
+  await window.pet.motionClear(slot.key).catch(() => null);
+  card.classList.remove("busy");
 }
 
 const readDataURL = (file) =>
@@ -500,6 +582,7 @@ function fillVoice() {
   $("convoFast").checked = !!cfg.convoFast;
   $("mouthFlap").checked = cfg.mouthFlap !== false;
   $("moodFx").checked = cfg.moodFx !== false;
+  $("motionOn").checked = cfg.motionOn !== false;
   fillVoices();
   keyNotes();
   showVoice();
@@ -624,7 +707,7 @@ const TEXT_FIELDS = ["ttsStyle", "ttsUrl", "ttsModel", "ttsServerVoice", "ttsKey
 TEXT_FIELDS.forEach((id) => $(id).addEventListener("change", () => patch({ [id]: $(id).value.trim() })));
 ["openaiVoice", "elevenModel", "voiceName", "sttCloudModel"].forEach((id) =>
   $(id).addEventListener("change", () => patch({ [id]: $(id).value })));
-["moodVoice", "speakChatter", "bargeIn", "convoFast", "mouthFlap", "moodFx"].forEach((id) =>
+["moodVoice", "speakChatter", "bargeIn", "convoFast", "mouthFlap", "moodFx", "motionOn"].forEach((id) =>
   $(id).addEventListener("change", () => patch({ [id]: $(id).checked })));
 $("wakeWord").addEventListener("change", async () => { await patch({ wakeWord: $("wakeWord").checked }); showVoice(); });
 $("readReplies").addEventListener("change", () => patch({ readAloud: $("readReplies").checked ? "replies" : "spoken" }));
